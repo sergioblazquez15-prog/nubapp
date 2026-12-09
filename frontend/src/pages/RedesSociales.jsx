@@ -29,7 +29,15 @@ const MESES_ES = [
 ];
 
 function formatoFecha(fechaIso) {
-  const d = new Date(`${fechaIso}T00:00:00`);
+  // p.fecha llega desde la API como fecha completa en formato ISO
+  // ("2026-12-13T00:00:00.000Z"), no como "2026-12-13" a secas - igual
+  // que ya tiene en cuenta Partidos.jsx (ver p.fecha?.slice(0, 10) ahí).
+  // Sin este slice, el "T00:00:00" que se añadía a continuación dejaba
+  // un texto con dos "T" que Date() no podía interpretar (Invalid Date),
+  // y de ahí salía "undefined"/"NaN" en vez del día de la semana, el
+  // número de día y el mes en los carteles.
+  const soloFecha = String(fechaIso || '').slice(0, 10);
+  const d = new Date(`${soloFecha}T00:00:00`);
   return `${DIAS_ES[d.getDay()]} ${d.getDate()} de ${MESES_ES[d.getMonth()]}`;
 }
 
@@ -383,6 +391,320 @@ function PestanaResultados({ escudoImg }) {
   );
 }
 
+// --- Pestaña "Baloncesto" (entrada manual) --------------------------------
+//
+// A diferencia del fútbol, el baloncesto no se sincroniza solo con
+// ninguna federación — Sergio pidió explícitamente poder escribir los
+// partidos a mano solo para sacar el cartel de ese momento, sin que quede
+// nada guardado en NUBAPP (si se recarga la página, se empieza de cero).
+// Por eso estas filas viven solo en el estado del propio componente, a
+// diferencia de Horarios/Resultados, que leen de la API. Reutiliza el
+// mismo dibujo de cartel/historia que el fútbol: solo cambia de dónde
+// sale el dato de cada partido.
+
+let contadorFilaBaloncesto = 0;
+function nuevaFilaBaloncesto() {
+  contadorFilaBaloncesto += 1;
+  return {
+    id: contadorFilaBaloncesto,
+    equipoNombre: '', categoria: '', rival: '', fecha: '', hora: '',
+    localVisitante: 'local', sede: '', resultadoPropio: '', resultadoRival: '',
+  };
+}
+
+function filaValidaHorario(f) {
+  return Boolean(f.equipoNombre.trim() && f.rival.trim() && f.fecha);
+}
+
+function filaValidaResultado(f) {
+  return Boolean(f.equipoNombre.trim() && f.rival.trim() && f.fecha && f.resultadoPropio !== '' && f.resultadoRival !== '');
+}
+
+function TablaFilasBaloncesto({ filas, actualizarFila, eliminarFila, modo }) {
+  return (
+    <div className="tarjeta" style={{ marginBottom: 20, overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr style={{ textAlign: 'left', color: 'var(--color-texto-tenue)' }}>
+            <th>Equipo</th>
+            <th>Categoría</th>
+            <th>Rival</th>
+            <th>Local/Vis.</th>
+            <th>Fecha</th>
+            <th>{modo === 'horarios' ? 'Hora' : 'Resultado'}</th>
+            <th>Lugar</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={f.id}>
+              <td><input value={f.equipoNombre} onChange={(e) => actualizarFila(f.id, { equipoNombre: e.target.value })} placeholder="Ej: Infantil A" style={{ width: 110 }} /></td>
+              <td><input value={f.categoria} onChange={(e) => actualizarFila(f.id, { categoria: e.target.value })} placeholder="Opcional" style={{ width: 90 }} /></td>
+              <td><input value={f.rival} onChange={(e) => actualizarFila(f.id, { rival: e.target.value })} placeholder="Rival" style={{ width: 130 }} /></td>
+              <td>
+                <select value={f.localVisitante} onChange={(e) => actualizarFila(f.id, { localVisitante: e.target.value })}>
+                  <option value="local">Local</option>
+                  <option value="visitante">Visitante</option>
+                </select>
+              </td>
+              <td><input type="date" value={f.fecha} onChange={(e) => actualizarFila(f.id, { fecha: e.target.value })} /></td>
+              {modo === 'horarios' ? (
+                <td><input type="time" value={f.hora} onChange={(e) => actualizarFila(f.id, { hora: e.target.value })} /></td>
+              ) : (
+                <td style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <input type="number" min="0" value={f.resultadoPropio} onChange={(e) => actualizarFila(f.id, { resultadoPropio: e.target.value })} style={{ width: 46 }} placeholder="Nos." />
+                  -
+                  <input type="number" min="0" value={f.resultadoRival} onChange={(e) => actualizarFila(f.id, { resultadoRival: e.target.value })} style={{ width: 46 }} placeholder="Rival" />
+                </td>
+              )}
+              <td><input value={f.sede} onChange={(e) => actualizarFila(f.id, { sede: e.target.value })} placeholder="Lugar (opcional)" style={{ width: 150 }} /></td>
+              <td><button type="button" onClick={() => eliminarFila(f.id)} title="Eliminar fila">✕</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function PestanaBaloncestoHorarios({ escudoImg }) {
+  const [filas, setFilas] = useState(() => [nuevaFilaBaloncesto()]);
+  const [generando, setGenerando] = useState(false);
+  const [generandoHistoriaId, setGenerandoHistoriaId] = useState(null);
+  const canvasPreviewRef = useRef(null);
+  const canvasOcultoRef = useRef(null);
+
+  function actualizarFila(id, cambios) {
+    setFilas((prev) => prev.map((f) => (f.id === id ? { ...f, ...cambios } : f)));
+  }
+  function eliminarFila(id) {
+    setFilas((prev) => prev.filter((f) => f.id !== id));
+  }
+
+  const filasValidas = filas.filter(filaValidaHorario);
+  const grupos = useMemo(() => agruparPorDia(
+    filasValidas,
+    (f) => ({ hora: f.hora, equipoNombre: nombreEquipoCompleto(f), rival: f.rival, sede: f.sede })
+  ), [filasValidas]);
+
+  useEffect(() => {
+    if (!escudoImg || !canvasPreviewRef.current || grupos.length === 0) return;
+    setGenerando(true);
+    dibujarCartelSemana(canvasPreviewRef.current, { grupos, descansos: [], escudoImg }).then((alto) => {
+      canvasPreviewRef.current.style.width = '100%';
+      canvasPreviewRef.current.style.maxWidth = '380px';
+      canvasPreviewRef.current.style.height = `${(380 * alto) / ANCHO_CARTEL}px`;
+    }).finally(() => setGenerando(false));
+  }, [escudoImg, grupos]);
+
+  function descargarCartel() {
+    if (!canvasPreviewRef.current) return;
+    descargarCanvas(canvasPreviewRef.current, 'baloncesto-horarios.png');
+  }
+
+  async function descargarHistoria(f) {
+    if (!canvasOcultoRef.current) return;
+    setGenerandoHistoriaId(f.id);
+    try {
+      await dibujarHistoriaPartido(canvasOcultoRef.current, {
+        equipoNombre: nombreEquipoCompleto(f),
+        rival: f.rival,
+        fechaTexto: formatoFecha(f.fecha),
+        horaTexto: f.hora || '',
+        sede: f.sede,
+        localVisitante: f.localVisitante,
+        escudoImg,
+      });
+      descargarCanvas(canvasOcultoRef.current, `historia-${f.equipoNombre}-vs-${f.rival}.png`.replace(/\s+/g, '-'));
+    } finally {
+      setGenerandoHistoriaId(null);
+    }
+  }
+
+  return (
+    <div>
+      <p style={{ color: 'var(--color-texto-tenue)', maxWidth: 640 }}>
+        El baloncesto no se sincroniza solo: añade aquí a mano los partidos de este fin de semana. No se
+        guarda nada — es solo para generar el cartel de ahora mismo; si recargas la página, se vacía.
+      </p>
+      <TablaFilasBaloncesto filas={filas} actualizarFila={actualizarFila} eliminarFila={eliminarFila} modo="horarios" />
+      <button type="button" onClick={() => setFilas((prev) => [...prev, nuevaFilaBaloncesto()])} style={{ marginBottom: 20 }}>
+        + Añadir partido
+      </button>
+
+      {filasValidas.length === 0 && (
+        <p style={{ color: 'var(--color-texto-tenue)' }}>Rellena al menos equipo, rival y fecha en una fila para ver el cartel.</p>
+      )}
+
+      {filasValidas.length > 0 && (
+        <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div className="tarjeta" style={{ maxWidth: 420 }}>
+            <h2 style={{ marginTop: 0 }}>Cartel combinado de baloncesto</h2>
+            <canvas ref={canvasPreviewRef} style={{ width: '100%', borderRadius: 8, boxShadow: 'var(--sombra-tarjeta)' }} />
+            <button type="button" onClick={descargarCartel} disabled={generando} style={{ marginTop: 14 }}>
+              {generando ? 'Generando…' : '⬇ Descargar cartel (PNG)'}
+            </button>
+          </div>
+
+          <div className="tarjeta" style={{ flex: 1, minWidth: 320 }}>
+            <h2 style={{ marginTop: 0 }}>Historias individuales por partido</h2>
+            {filasValidas.map((f) => (
+              <div
+                key={f.id}
+                style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '10px 0', borderBottom: '1px solid var(--color-borde)', gap: 12,
+                }}
+              >
+                <span>
+                  <strong>{nombreEquipoCompleto(f)}</strong> vs {f.rival}
+                  <br />
+                  <span style={{ color: 'var(--color-texto-tenue)' }}>
+                    {formatoFecha(f.fecha)}{f.hora ? ` · ${f.hora}` : ''}{f.sede ? ` · ${f.sede}` : ''}
+                  </span>
+                </span>
+                <button type="button" onClick={() => descargarHistoria(f)} disabled={generandoHistoriaId === f.id}>
+                  {generandoHistoriaId === f.id ? 'Generando…' : '⬇ Historia'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <canvas ref={canvasOcultoRef} style={{ display: 'none' }} />
+    </div>
+  );
+}
+
+function PestanaBaloncestoResultados({ escudoImg }) {
+  const [filas, setFilas] = useState(() => [nuevaFilaBaloncesto()]);
+  const [generando, setGenerando] = useState(false);
+  const [generandoHistoriaId, setGenerandoHistoriaId] = useState(null);
+  const canvasPreviewRef = useRef(null);
+  const canvasOcultoRef = useRef(null);
+
+  function actualizarFila(id, cambios) {
+    setFilas((prev) => prev.map((f) => (f.id === id ? { ...f, ...cambios } : f)));
+  }
+  function eliminarFila(id) {
+    setFilas((prev) => prev.filter((f) => f.id !== id));
+  }
+
+  const filasValidas = filas.filter(filaValidaResultado);
+  const grupos = useMemo(() => agruparPorDia(filasValidas, (f) => ({
+    equipoNombre: nombreEquipoCompleto(f),
+    rival: f.rival,
+    resultadoPropio: Number(f.resultadoPropio),
+    resultadoRival: Number(f.resultadoRival),
+    localVisitante: f.localVisitante,
+  })), [filasValidas]);
+
+  useEffect(() => {
+    if (!escudoImg || !canvasPreviewRef.current || grupos.length === 0) return;
+    setGenerando(true);
+    dibujarCartelResultados(canvasPreviewRef.current, { grupos, escudoImg }).then((alto) => {
+      canvasPreviewRef.current.style.width = '100%';
+      canvasPreviewRef.current.style.maxWidth = '380px';
+      canvasPreviewRef.current.style.height = `${(380 * alto) / ANCHO_CARTEL}px`;
+    }).finally(() => setGenerando(false));
+  }, [escudoImg, grupos]);
+
+  function descargarCartel() {
+    if (!canvasPreviewRef.current) return;
+    descargarCanvas(canvasPreviewRef.current, 'baloncesto-resultados.png');
+  }
+
+  async function descargarHistoria(f) {
+    if (!canvasOcultoRef.current) return;
+    setGenerandoHistoriaId(f.id);
+    try {
+      await dibujarHistoriaResultado(canvasOcultoRef.current, {
+        equipoNombre: nombreEquipoCompleto(f),
+        rival: f.rival,
+        resultadoPropio: Number(f.resultadoPropio),
+        resultadoRival: Number(f.resultadoRival),
+        fechaTexto: formatoFecha(f.fecha),
+        sede: f.sede,
+        localVisitante: f.localVisitante,
+        escudoImg,
+      });
+      descargarCanvas(canvasOcultoRef.current, `resultado-${f.equipoNombre}-vs-${f.rival}.png`.replace(/\s+/g, '-'));
+    } finally {
+      setGenerandoHistoriaId(null);
+    }
+  }
+
+  return (
+    <div>
+      <p style={{ color: 'var(--color-texto-tenue)', maxWidth: 640 }}>
+        Añade aquí a mano los resultados de baloncesto de este fin de semana. No se guarda nada — es solo
+        para generar el cartel de ahora mismo; si recargas la página, se vacía.
+      </p>
+      <TablaFilasBaloncesto filas={filas} actualizarFila={actualizarFila} eliminarFila={eliminarFila} modo="resultados" />
+      <button type="button" onClick={() => setFilas((prev) => [...prev, nuevaFilaBaloncesto()])} style={{ marginBottom: 20 }}>
+        + Añadir resultado
+      </button>
+
+      {filasValidas.length === 0 && (
+        <p style={{ color: 'var(--color-texto-tenue)' }}>Rellena equipo, rival, fecha y marcador en una fila para ver el cartel.</p>
+      )}
+
+      {filasValidas.length > 0 && (
+        <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div className="tarjeta" style={{ maxWidth: 420 }}>
+            <h2 style={{ marginTop: 0 }}>Cartel combinado de resultados</h2>
+            <canvas ref={canvasPreviewRef} style={{ width: '100%', borderRadius: 8, boxShadow: 'var(--sombra-tarjeta)' }} />
+            <button type="button" onClick={descargarCartel} disabled={generando} style={{ marginTop: 14 }}>
+              {generando ? 'Generando…' : '⬇ Descargar cartel (PNG)'}
+            </button>
+          </div>
+
+          <div className="tarjeta" style={{ flex: 1, minWidth: 320 }}>
+            <h2 style={{ marginTop: 0 }}>Historias individuales por resultado</h2>
+            {filasValidas.map((f) => (
+              <div
+                key={f.id}
+                style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '10px 0', borderBottom: '1px solid var(--color-borde)', gap: 12,
+                }}
+              >
+                <span>
+                  <strong>{nombreEquipoCompleto(f)}</strong> {f.resultadoPropio}-{f.resultadoRival} {f.rival}
+                  <br />
+                  <span style={{ color: 'var(--color-texto-tenue)' }}>
+                    {formatoFecha(f.fecha)}{f.sede ? ` · ${f.sede}` : ''}
+                  </span>
+                </span>
+                <button type="button" onClick={() => descargarHistoria(f)} disabled={generandoHistoriaId === f.id}>
+                  {generandoHistoriaId === f.id ? 'Generando…' : '⬇ Historia'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <canvas ref={canvasOcultoRef} style={{ display: 'none' }} />
+    </div>
+  );
+}
+
+function PestanaBaloncesto({ escudoImg }) {
+  const [modo, setModo] = useState('horarios');
+  return (
+    <div>
+      <div className="barra-filtros" style={{ marginBottom: 20 }}>
+        <button type="button" onClick={() => setModo('horarios')} style={estiloPestana(modo === 'horarios')}>Horarios</button>
+        <button type="button" onClick={() => setModo('resultados')} style={estiloPestana(modo === 'resultados')}>Resultados</button>
+      </div>
+      {modo === 'horarios' ? <PestanaBaloncestoHorarios escudoImg={escudoImg} /> : <PestanaBaloncestoResultados escudoImg={escudoImg} />}
+    </div>
+  );
+}
+
 export default function RedesSociales() {
   const [pestana, setPestana] = useState('horarios');
   const [escudoImg, setEscudoImg] = useState(null);
@@ -410,9 +732,14 @@ export default function RedesSociales() {
         <button type="button" onClick={() => setPestana('resultados')} style={estiloPestana(pestana === 'resultados')}>
           Resultados
         </button>
+        <button type="button" onClick={() => setPestana('baloncesto')} style={estiloPestana(pestana === 'baloncesto')}>
+          🏀 Baloncesto
+        </button>
       </div>
 
-      {pestana === 'horarios' ? <PestanaHorarios escudoImg={escudoImg} /> : <PestanaResultados escudoImg={escudoImg} />}
+      {pestana === 'horarios' && <PestanaHorarios escudoImg={escudoImg} />}
+      {pestana === 'resultados' && <PestanaResultados escudoImg={escudoImg} />}
+      {pestana === 'baloncesto' && <PestanaBaloncesto escudoImg={escudoImg} />}
     </div>
   );
 }
