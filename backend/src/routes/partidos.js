@@ -998,6 +998,12 @@ const ALIAS_ESCUDO_LOCAL = ['escudo_equipo_local', 'escudoLocal', 'escudo1', 'lo
 const ALIAS_ESCUDO_VISITANTE = ['escudo_equipo_visitante', 'escudoVisitante', 'escudo2', 'logoVisitante', 'awayCrest', 'imagenVisitante', 'escudoEquipoVisitante'];
 const ALIAS_JORNADA = ['jornada', 'round', 'ronda', 'numeroJornada'];
 const ALIAS_ID = ['codacta', 'id', 'idPartido', 'partidoId', 'matchId', 'id_partido'];
+// La RFFM solo da el NOMBRE del recinto donde se juega (no una dirección
+// postal completa) - confirmado inspeccionando en vivo un calendario real
+// el 09/12/2026 (campo real: "COLLADO VILLALBA - CIUDAD DEPORTIVA (HA)").
+// Se usa para autorrellenar "sede" cuando el partido viene de RFFM, sin
+// pisar nunca lo que ya se haya escrito a mano (ver más abajo).
+const ALIAS_CAMPO = ['campo', 'recinto', 'instalacion', 'nombre_campo', 'lugar', 'venue'];
 
 function normalizarTextoRival(txt) {
   return String(txt ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -1039,14 +1045,42 @@ function clavesIdentificativas(nombreClub) {
   return distintivas.length > 0 ? distintivas : todas;
 }
 
+// La RFFM distingue los varios equipos de un mismo club en la misma
+// categoría añadiendo una letra entre comillas al final del nombre
+// ("A.D. NUEVO BAZTAN 'B'", "A.D. NUEVO BAZTAN 'C'"...). Esa letra se
+// perdía siempre en tokensDeNombre: al ser una sola letra ("b", "c") el
+// filtro `.length > 2` la quitaba igual que si no estuviera. Resultado:
+// cuando dos equipos nuestros coinciden en el mismo grupo (p. ej. Alevín
+// B y C en el mismo grupo itinerante), clavesIdentificativas() se queda
+// solo con la parte común ("baztan") y esNuestroEquipo() los reconocía a
+// LOS DOS como "nosotros", mezclando los partidos de un equipo con los
+// del otro en ambas fichas. Se extrae aquí aparte, como comprobación
+// adicional, en vez de simplemente bajar el límite de longitud de los
+// tokens (eso colaría de rebote cualquier palabra suelta de 1-2 letras
+// como ruido en el nombre).
+function sufijoLetraEquipo(nombre) {
+  const m = String(nombre ?? '').match(/['’]\s*([A-Za-zÀ-ÿ])\s*['’]\s*$/);
+  return m ? m[1].normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() : null;
+}
+
 // Un equipo del partido "es nuestro" si TODAS nuestras palabras
 // distintivas aparecen como palabra completa en su nombre (no basta con
 // que una sola coincida, y no vale que sea un simple trozo de otra
-// palabra: comparación por palabra completa, no por subcadena).
-function esNuestroEquipo(nombreCandidato, clavePropia) {
+// palabra: comparación por palabra completa, no por subcadena) Y, SOLO
+// cuando nosotros mismos hemos escrito una letra de equipo entre
+// comillas en "nombre del club en la RFFM" (p. ej. "...'B'"), esa letra
+// coincide exactamente con la del candidato. Así "...'B'" nunca
+// reconoce partidos de "...'C'". Si no hemos escrito ninguna letra, no
+// se exige nada más (igual que antes): no todos los equipos la llevan
+// en todos los grupos, y exigirla siempre rompería esos casos en
+// cuanto la RFFM mostrara una letra que nosotros no habíamos puesto.
+function esNuestroEquipo(nombreCandidato, clavePropia, nombreClubConfigurado) {
   if (clavePropia.length === 0) return false;
   const tokensCandidato = tokensDeNombre(nombreCandidato);
-  return clavePropia.every((tok) => tokensCandidato.includes(tok));
+  if (!clavePropia.every((tok) => tokensCandidato.includes(tok))) return false;
+  const sufijoPropio = sufijoLetraEquipo(nombreClubConfigurado);
+  if (!sufijoPropio) return true;
+  return sufijoLetraEquipo(nombreCandidato) === sufijoPropio;
 }
 
 function buscarCampo(obj, alias) {
@@ -1305,8 +1339,8 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
     const fh = parsearFechaHoraFlexible(buscarCampo(p, ALIAS_FECHA), buscarCampo(p, ALIAS_HORA));
     if (!nombreLocal || !nombreVisitante || !fh) { ignorados++; continue; }
 
-    const localEsNuestro = esNuestroEquipo(nombreLocal, clavePropia);
-    const visitanteEsNuestro = esNuestroEquipo(nombreVisitante, clavePropia);
+    const localEsNuestro = esNuestroEquipo(nombreLocal, clavePropia, nombreClub);
+    const visitanteEsNuestro = esNuestroEquipo(nombreVisitante, clavePropia, nombreClub);
     if (localEsNuestro === visitanteEsNuestro) {
       // o no aparecemos en ninguno de los dos lados, o (raro) en los dos - no se puede decidir el rival
       rivalesSinReconocer.push(`${nombreLocal} - ${nombreVisitante}`);
@@ -1328,6 +1362,7 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
 
     const idExterno = String(buscarCampo(p, ALIAS_ID) ?? `${fh.fecha}-${nombreLocal}-${nombreVisitante}`).slice(0, 150);
     const jornada = textoDeCampo(buscarCampo(p, ALIAS_JORNADA));
+    const campo = textoDeCampo(buscarCampo(p, ALIAS_CAMPO));
     idsValidosDeEstaImportacion.push(idExterno);
 
     const { rows: existente } = await pool.query(
@@ -1336,14 +1371,17 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
     );
     if (existente[0]) {
       await pool.query(
+        // sede = COALESCE(sede, $13): si ya hay algo escrito a mano (por
+        // ejemplo, la dirección completa añadida tras el autorrelleno) no
+        // se pisa nunca; solo se rellena mientras siga vacío.
         `UPDATE partidos SET fecha = $1, hora = $2, rival = $3, local_visitante = $4, jornada = $5,
                               resultado_propio = $6, resultado_rival = $7, jugado = $8, escudo_rival = $9,
-                              competicion = $10, competicion_id = $11
+                              competicion = $10, competicion_id = $11, sede = COALESCE(sede, $13)
          WHERE id = $12`,
         [
           fh.fecha, fh.hora, rival, localVisitante, jornada || null,
           resultadoPropio ?? null, resultadoRival ?? null, jugado, escudoRival,
-          nombreCompeticion, competicionId, existente[0].id,
+          nombreCompeticion, competicionId, existente[0].id, campo,
         ]
       );
       actualizados++;
@@ -1351,12 +1389,12 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
       await pool.query(
         `INSERT INTO partidos (equipo_id, temporada_id, fecha, hora, rival, local_visitante, jornada,
                                 resultado_propio, resultado_rival, jugado, escudo_rival, id_externo, fuente_externa,
-                                competicion, competicion_id, creado_por)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'rffm', $13, $14, $15)`,
+                                competicion, competicion_id, creado_por, sede)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'rffm', $13, $14, $15, $16)`,
         [
           equipoId, temporadaId, fh.fecha, fh.hora, rival, localVisitante, jornada || null,
           resultadoPropio ?? null, resultadoRival ?? null, jugado, escudoRival, idExterno,
-          nombreCompeticion, competicionId, usuarioId,
+          nombreCompeticion, competicionId, usuarioId, campo,
         ]
       );
       creados++;
