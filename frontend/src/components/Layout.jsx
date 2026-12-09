@@ -14,6 +14,10 @@ import escudoAdnb from '../assets/escudo-adnb.png';
 const PERSONAL_TECNICO = ['administrador', 'direccion_deportiva', 'coordinador', 'entrenador'];
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
 const ACCESO_TOTAL_LECTURA = ['administrador', 'direccion_deportiva'];
+// Mismo criterio que REDES_SOCIALES en App.jsx y en el backend
+// (middleware/permisos.js): administración, dirección deportiva y el
+// nuevo rol community_manager.
+const REDES_SOCIALES = ['administrador', 'direccion_deportiva', 'community_manager'];
 
 function EnlaceNav({ to, icono, children }) {
   return (
@@ -67,6 +71,21 @@ export function Layout() {
             <div className="grupo-nav">
               <div className="grupo-nav-titulo">Scout</div>
               <EnlaceNav to="/scout" icono="🔎">Base de datos scout</EnlaceNav>
+            </div>
+          )}
+
+          {/* El community_manager no entra en "Dirección deportiva", así
+              que aquí también se le da acceso de consulta al calendario
+              de partidos (sin botones de gestión: Partidos.jsx ya se
+              encarga de eso según el rol). Admin/dirección ya tienen ese
+              enlace arriba, así que no se repite para ellos. */}
+          {tieneRol(...REDES_SOCIALES) && (
+            <div className="grupo-nav">
+              <div className="grupo-nav-titulo">Redes sociales</div>
+              {!veAmplioDireccionDeportiva && (
+                <EnlaceNav to="/partidos" icono="🏟️">Calendario de partidos</EnlaceNav>
+              )}
+              <EnlaceNav to="/redes-sociales" icono="📱">Carteles y Stories</EnlaceNav>
             </div>
           )}
 

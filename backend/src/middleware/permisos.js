@@ -46,6 +46,12 @@ const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'
 // más, se añade explícitamente ahí, nunca aquí.
 const PERSONAL_TECNICO = ['administrador', 'direccion_deportiva', 'coordinador', 'entrenador'];
 
+// Quién puede entrar al apartado "Redes sociales" (plantillas de carteles
+// de horarios e historias de Instagram). El community_manager es un rol
+// nuevo pensado solo para esto: no gestiona deportistas, cuotas ni
+// equipos, así que no entra en ninguno de los grupos de arriba.
+const REDES_SOCIALES = ['administrador', 'direccion_deportiva', 'community_manager'];
+
 // Perfiles que NUNCA deben ver datos económicos (cuotas, pagos). Además
 // de no estar en ACCESO_TOTAL_LECTURA (que ya los bloquea en cuotas.js),
 // se deja esta lista aparte para dejar constancia explícita de la regla:
@@ -54,4 +60,5 @@ const SIN_ACCESO_ECONOMICO = ['coordinador', 'entrenador', 'monitor'];
 
 module.exports = {
   requiereRol, ACCESO_TOTAL_LECTURA, GESTION_DEPORTIVA, PERSONAL_TECNICO, SIN_ACCESO_ECONOMICO,
+  REDES_SOCIALES,
 };

@@ -18,7 +18,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/db');
 const { autenticar } = require('../middleware/auth');
-const { requiereRol, ACCESO_TOTAL_LECTURA, GESTION_DEPORTIVA } = require('../middleware/permisos');
+const { requiereRol, ACCESO_TOTAL_LECTURA, GESTION_DEPORTIVA, REDES_SOCIALES } = require('../middleware/permisos');
 
 function filaAPartido(fila) {
   return {
@@ -37,6 +37,7 @@ function filaAPartido(fila) {
     resultadoRival: fila.resultado_rival,
     jugado: fila.jugado,
     notas: fila.notas,
+    sede: fila.sede,
     escudoRival: fila.escudo_rival,
     fuenteExterna: fila.fuente_externa,
     enDirecto: fila.en_directo,
@@ -221,7 +222,12 @@ router.get('/', autenticar, async (req, res) => {
     parametros.push(temporadaId);
     condiciones.push(`p.temporada_id = $${parametros.length}`);
   }
-  if (!roles.some((r) => ACCESO_TOTAL_LECTURA.includes(r))) {
+  // REDES_SOCIALES = ACCESO_TOTAL_LECTURA + community_manager: este
+  // último no gestiona nada (eso lo bloquea GESTION_DEPORTIVA en las
+  // rutas de escritura), pero sí necesita ver el calendario completo de
+  // todos los equipos para el apartado de Redes sociales, no solo "sus"
+  // equipos (no tiene ninguno asignado en equipo_personal).
+  if (!roles.some((r) => REDES_SOCIALES.includes(r))) {
     parametros.push(usuarioId);
     condiciones.push(`EXISTS (SELECT 1 FROM equipo_personal ep WHERE ep.equipo_id = p.equipo_id AND ep.usuario_id = $${parametros.length})`);
   }
@@ -858,7 +864,7 @@ router.post('/', autenticar, async (req, res) => {
   const { roles, id: usuarioId } = req.usuario;
   const {
     equipoId, temporadaId, fecha, hora, rival, localVisitante,
-    competicion, competicionId, jornada, resultadoPropio, resultadoRival, notas,
+    competicion, competicionId, jornada, resultadoPropio, resultadoRival, notas, sede,
   } = req.body;
   if (!equipoId || !temporadaId || !fecha || !rival) {
     return res.status(400).json({ error: 'equipoId, temporadaId, fecha y rival son obligatorios' });
@@ -869,16 +875,20 @@ router.post('/', autenticar, async (req, res) => {
   }
   const jugado = resultadoPropio !== undefined && resultadoPropio !== null
     && resultadoRival !== undefined && resultadoRival !== null;
+  // Si no se indica sede y el partido es en casa, se rellena sola con
+  // "Nuevo Baztán" (se puede cambiar después); si es fuera se deja en
+  // blanco porque no hay forma de saber dónde juega el rival.
+  const sedeFinal = sede || (((localVisitante || 'local') === 'local') ? 'Nuevo Baztán' : null);
   try {
     const { rows } = await pool.query(
       `INSERT INTO partidos (equipo_id, temporada_id, fecha, hora, rival, local_visitante,
-                              competicion, competicion_id, jornada, resultado_propio, resultado_rival, jugado, notas, creado_por)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                              competicion, competicion_id, jornada, resultado_propio, resultado_rival, notas, sede, jugado, creado_por)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING id`,
       [
         equipoId, temporadaId, fecha, hora || null, rival, localVisitante || 'local',
         competicion || null, competicionId || null, jornada || null,
-        resultadoPropio ?? null, resultadoRival ?? null, jugado, notas || null, usuarioId,
+        resultadoPropio ?? null, resultadoRival ?? null, notas || null, sedeFinal, jugado, usuarioId,
       ]
     );
     res.status(201).json({ id: rows[0].id });
@@ -902,7 +912,7 @@ router.put('/:id', autenticar, async (req, res) => {
 
     const {
       fecha, hora, rival, localVisitante, competicion, jornada,
-      resultadoPropio, resultadoRival, notas,
+      resultadoPropio, resultadoRival, notas, sede,
     } = req.body;
     const jugado = resultadoPropio !== undefined && resultadoPropio !== null
       && resultadoRival !== undefined && resultadoRival !== null;
@@ -918,12 +928,13 @@ router.put('/:id', autenticar, async (req, res) => {
          resultado_propio = $7,
          resultado_rival = $8,
          jugado = $9,
-         notas = COALESCE($10, notas)
-       WHERE id = $11
+         notas = COALESCE($10, notas),
+         sede = COALESCE($11, sede)
+       WHERE id = $12
        RETURNING id`,
       [
         fecha, hora, rival, localVisitante, competicion, jornada,
-        resultadoPropio ?? null, resultadoRival ?? null, jugado, notas, req.params.id,
+        resultadoPropio ?? null, resultadoRival ?? null, jugado, notas, sede, req.params.id,
       ]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Partido no encontrado' });

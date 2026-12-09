@@ -13,6 +13,7 @@ import Metodologia from './pages/Metodologia';
 import Competiciones from './pages/Competiciones';
 import Asistencia from './pages/Asistencia';
 import Scout from './pages/Scout';
+import RedesSociales from './pages/RedesSociales';
 import TraspasoTemporada from './pages/TraspasoTemporada';
 import Festivos from './pages/Festivos';
 import SolicitudesAlta from './pages/SolicitudesAlta';
@@ -34,6 +35,12 @@ const PERSONAL_TECNICO_Y_MONITOR = [...PERSONAL_TECNICO, 'monitor'];
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
 const ACCESO_TOTAL_LECTURA = ['administrador', 'direccion_deportiva'];
 const PERSONAL_CLUB = ['administrador', 'direccion_deportiva', 'coordinador', 'entrenador', 'monitor'];
+
+// Quién entra a "Redes sociales" (carteles de horarios e historias de
+// Instagram) - mismo criterio que REDES_SOCIALES en el backend,
+// middleware/permisos.js. El community_manager es un rol nuevo, solo
+// para esto.
+const REDES_SOCIALES = ['administrador', 'direccion_deportiva', 'community_manager'];
 
 // Un usuario que SOLO tiene el rol "deportista" (sin ningún rol de
 // personal del club) no tiene nada que hacer en el panel de Inicio de
@@ -115,7 +122,11 @@ export default function App() {
         <Route
           path="/partidos"
           element={
-            <RutaProtegida roles={PERSONAL_TECNICO}>
+            // community_manager entra aquí solo en consulta: no está en
+            // GESTION_DEPORTIVA, así que dentro de Partidos.jsx
+            // "puedeGestionar" ya le sale false solo y no ve ningún
+            // botón de crear/editar/eliminar/directo.
+            <RutaProtegida roles={[...PERSONAL_TECNICO, 'community_manager']}>
               <Partidos />
             </RutaProtegida>
           }
@@ -165,6 +176,14 @@ export default function App() {
           element={
             <RutaProtegida roles={ACCESO_TOTAL_LECTURA}>
               <Scout />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/redes-sociales"
+          element={
+            <RutaProtegida roles={REDES_SOCIALES}>
+              <RedesSociales />
             </RutaProtegida>
           }
         />

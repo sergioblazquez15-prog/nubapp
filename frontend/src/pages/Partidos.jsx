@@ -305,6 +305,7 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
   const [resultadoPropio, setResultadoPropio] = useState(p.resultadoPropio ?? '');
   const [resultadoRival, setResultadoRival] = useState(p.resultadoRival ?? '');
   const [notas, setNotas] = useState(p.notas || '');
+  const [sede, setSede] = useState(p.sede || '');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
 
@@ -323,6 +324,7 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
         resultadoPropio: resultadoPropio !== '' ? Number(resultadoPropio) : null,
         resultadoRival: resultadoRival !== '' ? Number(resultadoRival) : null,
         notas: notas || null,
+        sede: sede || null,
       });
     } catch (err) {
       setError(err.message);
@@ -345,6 +347,10 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
         <input placeholder="Competición (opcional)" value={competicion} onChange={(e) => setCompeticion(e.target.value)} style={{ flex: 2 }} />
         <input placeholder="Jornada (opcional)" value={jornada} onChange={(e) => setJornada(e.target.value)} style={{ maxWidth: 120 }} />
       </div>
+      <label>
+        Sede (localidad donde se juega — se usa en los carteles de Redes sociales)
+        <input placeholder="Ej: Nuevo Baztán, Campo Real…" value={sede} onChange={(e) => setSede(e.target.value)} />
+      </label>
       <label>
         Resultado (déjalo en blanco si todavía no se ha jugado)
         <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginTop: 4 }}>
@@ -376,11 +382,21 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
   const [fecha, setFecha] = useState(new Date().toISOString().slice(0, 10));
   const [rival, setRival] = useState('');
   const [localVisitante, setLocalVisitante] = useState('local');
+  const [sede, setSede] = useState('');
   const [competicionId, setCompeticionId] = useState('');
   const [competiciones, setCompeticiones] = useState([]);
   const [temporadaVigente, setTemporadaVigente] = useState(null);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
+
+  // Si es en casa, se sugiere "Nuevo Baztán" solo (se puede cambiar); si
+  // es fuera, se deja en blanco porque no hay forma de saberlo solo por
+  // el nombre del rival - lo rellena quien dé de alta el partido.
+  useEffect(() => {
+    if (localVisitante === 'local' && !sede) setSede('Nuevo Baztán');
+    if (localVisitante === 'visitante' && sede === 'Nuevo Baztán') setSede('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localVisitante]);
 
   useEffect(() => {
     if (!equipoInicialId) return;
@@ -403,7 +419,7 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
     setError('');
     setEnviando(true);
     try {
-      await onCrear(equipoId, { fecha, rival, localVisitante, competicionId: competicionId || undefined });
+      await onCrear(equipoId, { fecha, rival, localVisitante, sede: sede || null, competicionId: competicionId || undefined });
       setRival('');
     } catch (err) {
       setError(err.message);
@@ -432,6 +448,9 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
           <option value="">Amistoso (sin competición)</option>
           {competiciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>
+      </div>
+      <div className="barra-filtros">
+        <input placeholder="Sede (localidad donde se juega)" value={sede} onChange={(e) => setSede(e.target.value)} style={{ flex: 1 }} />
       </div>
       <button type="submit" disabled={enviando || !equipoId}>{enviando ? 'Creando…' : 'Crear partido'}</button>
       {error && <p className="error">{error}</p>}

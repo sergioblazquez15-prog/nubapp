@@ -10,6 +10,7 @@ const ROLES_DISPONIBLES = [
   'coordinador',
   'entrenador',
   'monitor',
+  'community_manager',
   'deportista',
 ];
 
