@@ -286,10 +286,25 @@ export async function dibujarCartelSemana(canvas, datos) {
       ctx.textAlign = 'center';
       ctx.fillText(horaTxt, chipX + chipW / 2, chipY + chipH / 2 + 1);
 
-      // Zona de texto: equipo / rival, con sede a la derecha
+      // Zona de texto: equipo / rival, con sede a la derecha. El nombre
+      // del recinto lo da tal cual la RFFM y a veces es larguísimo (p.ej.
+      // "BELMONTE DE TAJO - COMPLEJO MPAL. ALEJANDRO GARCÍA (HA)(HA)") -
+      // antes se dibujaba sin acotar ni encoger, así que invadía la zona
+      // de equipo/rival (y además el hueco que se reservaba para ella se
+      // medía con una fuente, pero el texto se pintaba después con OTRA
+      // -la que hubiera quedado puesta tras pintar el rival-, así que ni
+      // siquiera esa reserva era fiable). Ahora la sede se acota con el
+      // mismo mecanismo de encoger-y-truncar que ya usan equipo/rival, y
+      // esa medida final (ya acotada) es la que se usa tanto para
+      // reservar hueco como para dibujarla, así las cuentas siempre
+      // coinciden.
       const textoX = chipX + chipW + 20;
-      const sedeTxt = (p.sede || '').toUpperCase();
-      ctx.font = `600 15px ${FUENTE_TEXTO}`;
+      const sedeTxtCompleto = (p.sede || '').toUpperCase();
+      const anchoMaxSede = Math.min(300, mainW * 0.34);
+      const { tamano: tamSede, texto: sedeTxt } = sedeTxtCompleto
+        ? ajustarYTruncar(ctx, sedeTxtCompleto, 600, 15, 11, anchoMaxSede)
+        : { tamano: 15, texto: '' };
+      ctx.font = `600 ${tamSede}px ${FUENTE_TEXTO}`;
       const anchoSede = sedeTxt ? ctx.measureText(sedeTxt).width + 30 : 0;
       const anchoDisponibleTexto = mainX + mainW - padInterno - textoX - anchoSede - 10;
 
@@ -311,9 +326,9 @@ export async function dibujarCartelSemana(canvas, datos) {
       ctx.fillText(rivalFinal, textoX, y + altoFila / 2 + 14);
 
       if (sedeTxt) {
+        ctx.font = `600 ${tamSede}px ${FUENTE_TEXTO}`;
         const sedeX = mainX + mainW - padInterno - ctx.measureText(sedeTxt).width - 22;
         dibujarPinSede(ctx, sedeX - 14, y + altoFila / 2, 7, paleta.acento);
-        ctx.font = `600 15px ${FUENTE_TEXTO}`;
         ctx.fillStyle = COLOR_TEXTO_TENUE;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -449,16 +464,23 @@ export async function dibujarHistoriaPartido(canvas, datos) {
 
   if (sede) {
     ctx.save();
-    ctx.font = `600 36px ${FUENTE_TEXTO}`;
     const radioPin = 12;
     const huecoPinTexto = 16;
-    const anchoTxt = ctx.measureText(sede.toUpperCase()).width;
+    // Igual que en el cartel combinado: el nombre del recinto puede ser
+    // larguísimo (viene tal cual de la RFFM), así que se acota con
+    // encoger-y-truncar en vez de dejarlo salirse de la tarjeta.
+    const anchoMaxSede = tarjetaAncho - 80 - radioPin * 2 - huecoPinTexto;
+    const { tamano: tamSedeHistoria, texto: sedeFinal } = ajustarYTruncar(
+      ctx, sede.toUpperCase(), 600, 36, 22, anchoMaxSede
+    );
+    ctx.font = `600 ${tamSedeHistoria}px ${FUENTE_TEXTO}`;
+    const anchoTxt = ctx.measureText(sedeFinal).width;
     const anchoBloque = radioPin * 2 + huecoPinTexto + anchoTxt;
     const inicioBloque = W / 2 - anchoBloque / 2;
     dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, paleta.acento);
     ctx.fillStyle = COLOR_BLANCO_CALIDO;
     ctx.textAlign = 'left';
-    ctx.fillText(sede.toUpperCase(), inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
+    ctx.fillText(sedeFinal, inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
     ctx.textAlign = 'center';
     ctx.restore();
   }
@@ -710,16 +732,23 @@ export async function dibujarHistoriaResultado(canvas, datos) {
 
   if (sede) {
     ctx.save();
-    ctx.font = `600 36px ${FUENTE_TEXTO}`;
     const radioPin = 12;
     const huecoPinTexto = 16;
-    const anchoTxt = ctx.measureText(sede.toUpperCase()).width;
+    // Igual que en el cartel combinado: el nombre del recinto puede ser
+    // larguísimo (viene tal cual de la RFFM), así que se acota con
+    // encoger-y-truncar en vez de dejarlo salirse de la tarjeta.
+    const anchoMaxSede = tarjetaAncho - 80 - radioPin * 2 - huecoPinTexto;
+    const { tamano: tamSedeHistoria, texto: sedeFinal } = ajustarYTruncar(
+      ctx, sede.toUpperCase(), 600, 36, 22, anchoMaxSede
+    );
+    ctx.font = `600 ${tamSedeHistoria}px ${FUENTE_TEXTO}`;
+    const anchoTxt = ctx.measureText(sedeFinal).width;
     const anchoBloque = radioPin * 2 + huecoPinTexto + anchoTxt;
     const inicioBloque = W / 2 - anchoBloque / 2;
     dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, paleta.acento);
     ctx.fillStyle = COLOR_BLANCO_CALIDO;
     ctx.textAlign = 'left';
-    ctx.fillText(sede.toUpperCase(), inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
+    ctx.fillText(sedeFinal, inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
     ctx.textAlign = 'center';
     ctx.restore();
   }
