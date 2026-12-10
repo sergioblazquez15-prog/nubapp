@@ -422,8 +422,16 @@ function filaValidaResultado(f) {
 
 function TablaFilasBaloncesto({ filas, actualizarFila, eliminarFila, modo }) {
   return (
-    <div className="tarjeta" style={{ marginBottom: 20, overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+    {/* La clase "tarjeta" trae un max-width: 380px pensado para las
+        tarjetas de vista previa del cartel - en esta tabla, con 8
+        columnas de datos, eso la dejaba casi toda fuera de la vista
+        (se veía cortada, p.ej. la columna "Lugar" a medias) aunque
+        técnicamente se pudiera hacer scroll horizontal. Se anula ese
+        límite aquí para que la tarjeta crezca lo que haga falta y se
+        vea la tabla entera; overflowX sigue de guardia por si en una
+        pantalla muy estrecha (móvil) aun así no cupiese. */}
+    <div className="tarjeta" style={{ marginBottom: 20, overflowX: 'auto', maxWidth: 'none', width: '100%' }}>
+      <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse' }}>
         <thead>
           <tr style={{ textAlign: 'left', color: 'var(--color-texto-tenue)' }}>
             <th>Equipo</th>
