@@ -10,6 +10,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import escudoAdnb from '../assets/escudo-adnb.png';
+import { puedeNavegar } from '../utils/guardiaNavegacion';
 
 const PERSONAL_TECNICO = ['administrador', 'direccion_deportiva', 'coordinador', 'entrenador'];
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
@@ -21,7 +22,16 @@ const REDES_SOCIALES = ['administrador', 'direccion_deportiva', 'community_manag
 
 function EnlaceNav({ to, icono, children }) {
   return (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => `enlace-nav${isActive ? ' activo' : ''}`}>
+    <NavLink
+      to={to}
+      end={to === '/'}
+      className={({ isActive }) => `enlace-nav${isActive ? ' activo' : ''}`}
+      // Si hay un análisis de vídeo en marcha (ver utils/guardiaNavegacion),
+      // pregunta antes de abandonar esta pantalla - cambiar de apartado
+      // del menú no recarga la página, así que el aviso del navegador al
+      // cerrar la pestaña no sirve aquí.
+      onClick={(e) => { if (!puedeNavegar()) e.preventDefault(); }}
+    >
       <span className="icono-nav">{icono}</span>
       {children}
     </NavLink>
@@ -67,10 +77,10 @@ export function Layout() {
             </div>
           )}
 
-          {tieneRol(...ACCESO_TOTAL_LECTURA) && (
+          {veAmplioDireccionDeportiva && (
             <div className="grupo-nav">
               <div className="grupo-nav-titulo">Scout</div>
-              <EnlaceNav to="/scout" icono="🔎">Base de datos scout</EnlaceNav>
+              <EnlaceNav to="/scout" icono="🔎">Vídeo y jugadores rivales</EnlaceNav>
             </div>
           )}
 
@@ -100,7 +110,7 @@ export function Layout() {
         </nav>
         <div className="usuario-actual">
           <span>{usuario?.nombreCompleto}</span>
-          <button onClick={cerrarSesion}>Salir</button>
+          <button onClick={() => { if (puedeNavegar()) cerrarSesion(); }}>Salir</button>
         </div>
       </header>
       <main>

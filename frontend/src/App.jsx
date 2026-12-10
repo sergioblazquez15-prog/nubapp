@@ -174,7 +174,7 @@ export default function App() {
         <Route
           path="/scout"
           element={
-            <RutaProtegida roles={ACCESO_TOTAL_LECTURA}>
+            <RutaProtegida roles={PERSONAL_TECNICO}>
               <Scout />
             </RutaProtegida>
           }

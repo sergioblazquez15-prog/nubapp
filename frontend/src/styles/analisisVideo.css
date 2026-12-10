@@ -1,0 +1,149 @@
+/* =====================================================================
+   NUBAPP - Scout: Análisis de vídeo
+   =====================================================================
+   Herramienta de cortes de vídeo para entrenadores, adaptada de la
+   versión suelta que probó Sergio (analisis-partidos.html). A
+   diferencia del resto de NUBAPP (fondo blanco, ver global.css), esta
+   pantalla pidió expresamente fondo negro y letra blanca - como un
+   editor de vídeo - con los dorados del club como único acento; por eso
+   vive en su propia hoja de estilos, con TODO prefijado "av-" (o por
+   debajo de id/clases concretas como #drop, .clip...) para no tocar ni
+   un pixel del resto de la app. Los colores de acción/resultado
+   (ataque/balón parado/defensa/juego) son los mismos 4 que ya usaba la
+   versión suelta - no son del club, son para distinguir de un vistazo
+   los 4 grupos de botones.
+   ===================================================================== */
+
+.av-raiz {
+  --av-bg: #0b0b0b;
+  --av-panel: #151515;
+  --av-panel2: #1d1d1d;
+  --av-line: #2a2a2a;
+  --av-txt: #f2f2f2;
+  --av-muted: #9a9a9a;
+  --av-gold: var(--color-primario, #c9a227);
+  --av-gold2: #e4c874;
+  --av-atk: #2fbf71;
+  --av-abp: #c9a227;
+  --av-def: #e5484d;
+  --av-jue: #4c8dff;
+
+  background: var(--av-bg);
+  color: var(--av-txt);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  border-radius: var(--radio, 14px);
+  overflow: hidden;
+}
+/* Vive dentro de la pestaña "Análisis de vídeo" de Scout (pantalla
+   normal, fondo blanco - ver Scout.jsx), así que aquí NO se intenta
+   ocupar toda la pantalla: es un panel oscuro con esquinas redondeadas,
+   como una "ventana" de edición de vídeo dentro de la página. */
+
+.av-raiz * { box-sizing: border-box; }
+
+.av-cabecera {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+  padding: 12px 18px; border-bottom: 1px solid var(--av-line); background: #000;
+}
+.av-cabecera h1 { margin: 0; font-size: 18px; letter-spacing: .5px; color: var(--av-txt); }
+.av-cabecera h1 span { color: var(--av-gold); }
+.av-hdr-right { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.av-raiz input[type=text], .av-raiz input[type=date], .av-raiz select {
+  background: var(--av-panel2); border: 1px solid var(--av-line); color: var(--av-txt);
+  padding: 7px 9px; border-radius: 6px; font-size: 13px; font-family: inherit;
+}
+.av-raiz button, .av-raiz .av-btn {
+  background: var(--av-panel2); color: var(--av-txt); border: 1px solid var(--av-line);
+  padding: 7px 11px; border-radius: 6px; cursor: pointer; font-size: 13px; font-family: inherit;
+  transition: .12s;
+}
+.av-raiz button:hover, .av-raiz .av-btn:hover { border-color: var(--av-gold); }
+.av-raiz button.on { background: var(--av-gold); color: #000; font-weight: 600; border-color: var(--av-gold); }
+.av-raiz button:disabled { opacity: .5; cursor: default; }
+.av-btn-gold { background: var(--av-gold) !important; color: #000 !important; border-color: var(--av-gold) !important; font-weight: 600; }
+.av-btn-gold:hover { background: var(--av-gold2) !important; }
+
+.av-main {
+  display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; padding: 14px 18px;
+}
+@media (max-width: 1050px) { .av-main { grid-template-columns: 1fr; } }
+
+.av-raiz .card {
+  background: var(--av-panel); border: 1px solid var(--av-line); border-radius: 10px; padding: 12px;
+}
+.av-raiz .card h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--av-gold); }
+
+#av-drop {
+  border: 2px dashed var(--av-line); border-radius: 10px; aspect-ratio: 16/9;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  color: var(--av-muted); text-align: center; padding: 20px;
+}
+#av-drop.over { border-color: var(--av-gold); color: var(--av-gold); }
+#av-vwrap { position: relative; display: none; }
+.av-raiz video { width: 100%; background: #000; border-radius: 8px; display: block; max-height: 62vh; }
+#av-dlbar {
+  display: none; justify-content: space-between; align-items: center; gap: 8px;
+  background: #2a2410; border: 1px solid var(--av-gold); border-radius: 6px; padding: 8px; margin-bottom: 8px; font-size: 13px;
+}
+#av-safe { font-size: 12px; color: var(--av-muted); margin-top: 8px; }
+#av-flash {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: var(--av-gold); color: #000; padding: 6px 14px; border-radius: 20px; font-weight: 700;
+  opacity: 0; transition: opacity .2s; pointer-events: none;
+}
+.av-ctrls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.av-ctrls .av-grp { display: flex; gap: 4px; align-items: center; background: var(--av-panel2); padding: 4px; border-radius: 8px; border: 1px solid var(--av-line); }
+.av-ctrls .av-grp button { border: none; background: transparent; }
+.av-ctrls .av-grp button.on { background: var(--av-gold); color: #000; }
+.av-lbl { color: var(--av-muted); font-size: 12px; padding: 0 4px; }
+#av-time { font-variant-numeric: tabular-nums; font-size: 15px; min-width: 120px; }
+#av-timeline {
+  position: relative; height: 34px; background: var(--av-panel2); border-radius: 6px; margin-top: 10px;
+  cursor: pointer; border: 1px solid var(--av-line); overflow: hidden;
+}
+#av-tlprog { position: absolute; top: 0; bottom: 0; left: 0; background: rgba(201, 162, 39, .18); }
+#av-tlhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--av-gold); }
+.av-mk { position: absolute; top: 4px; bottom: 4px; min-width: 3px; border-radius: 2px; opacity: .85; }
+.av-mk.riv { top: 18px; } .av-mk.pro { bottom: 18px; }
+
+.av-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+.av-agroup h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 6px; }
+.av-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.av-abtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.av-abtn { text-align: left; padding: 9px; border-left: 4px solid var(--c); position: relative; line-height: 1.2; }
+.av-abtn:hover { background: #262626; }
+.av-abtn kbd { position: absolute; top: 5px; right: 6px; font-size: 10px; color: var(--av-muted); font-family: inherit; }
+.av-abtn .av-cnt { display: block; font-size: 11px; color: var(--av-muted); margin-top: 2px; }
+
+#av-clips { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow: auto; padding-right: 4px; }
+.av-clip { background: var(--av-panel2); border: 1px solid var(--av-line); border-left: 4px solid var(--c); border-radius: 6px; padding: 8px; }
+.av-clip.playing { border-color: var(--av-gold); }
+.av-clip .av-top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+.av-clip .av-nm { font-weight: 600; }
+.av-clip .av-tm { color: var(--av-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.av-tag { font-size: 10px; padding: 2px 6px; border-radius: 10px; background: #333; margin-left: 6px; }
+.av-tag.riv { background: #4a1f21; color: #ffb3b5; }
+.av-tag.pro { background: #1f3a2b; color: #a6efc6; }
+.av-clip .av-row { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+.av-clip .av-row button { padding: 4px 8px; font-size: 12px; }
+.av-clip textarea {
+  width: 100%; margin-top: 6px; background: #111; color: var(--av-txt); border: 1px solid var(--av-line);
+  border-radius: 4px; font-family: inherit; font-size: 12px; padding: 5px; resize: vertical; min-height: 30px;
+}
+.av-filters { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.av-filters button { padding: 4px 8px; font-size: 12px; }
+.av-stack { display: flex; flex-direction: column; gap: 12px; }
+.av-exp { display: flex; flex-wrap: wrap; gap: 6px; }
+.av-help { color: var(--av-muted); font-size: 12px; line-height: 1.6; }
+.av-help b { color: var(--av-txt); }
+.av-empty { color: var(--av-muted); text-align: center; padding: 20px 0; }
+#av-summary { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 10px; font-size: 12px; }
+#av-summary .av-h { color: var(--av-muted); font-size: 11px; text-transform: uppercase; }
+
+.av-partido-picker {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--av-line);
+}
+.av-partido-picker select { min-width: 220px; }
