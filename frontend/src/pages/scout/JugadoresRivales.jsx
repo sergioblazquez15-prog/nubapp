@@ -1,10 +1,12 @@
-// Scout · Jugadores destacados en equipos rivales. Libreta compartida
-// por el cuerpo técnico (ver backend/src/routes/scout.js): cualquier
-// entrenador o coordinador puede apuntar un jugador rival que le haya
-// llamado la atención, y consultarlos todos antes de un próximo cruce
-// con ese equipo.
+// Scout · Jugadores destacados en equipos rivales. Libreta del cuerpo
+// técnico (ver backend/src/routes/scout.js): administración y dirección
+// deportiva ven todas las fichas del club; coordinador y entrenador solo
+// ven las suyas propias o las de sus equipos. Al borrar: administración
+// y dirección deportiva la borran de verdad (para todos); coordinador y
+// entrenador solo dejan de vérsela ellos, nunca se la quitan a los demás.
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
 
 const POSICIONES = [
   { value: '', label: 'Sin especificar' },
@@ -51,6 +53,8 @@ const FICHA_VACIA = {
 };
 
 export default function JugadoresRivales() {
+  const { tieneRol } = useAuth();
+  const veTodo = tieneRol('administrador', 'direccion_deportiva');
   const [jugadores, setJugadores] = useState([]);
   const [partidos, setPartidos] = useState([]);
   const [cargando, setCargando] = useState(true);
@@ -102,7 +106,10 @@ export default function JugadoresRivales() {
   }
 
   async function eliminar(id) {
-    if (!confirm('¿Borrar esta ficha de scouting? No se puede deshacer.')) return;
+    const aviso = veTodo
+      ? '¿Borrar esta ficha de scouting? Desaparece para todo el club y no se puede deshacer.'
+      : 'Esto no borra la ficha para los demás, solo deja de salirte a ti. ¿Seguro?';
+    if (!confirm(aviso)) return;
     await api.delete(`/scout/jugadores-rivales/${id}`);
     cargar();
   }
@@ -110,9 +117,11 @@ export default function JugadoresRivales() {
   return (
     <div>
       <p className="nota">
-        Libreta compartida del cuerpo técnico: apunta aquí cualquier jugador rival que os haya llamado la
-        atención (en un partido vuestro, en un vídeo suelto, viéndolo en directo...) para tenerlo a mano
-        antes del próximo cruce con su equipo.
+        Apunta aquí cualquier jugador rival que te haya llamado la atención (en un partido vuestro, en un
+        vídeo suelto, viéndolo en directo...) para tenerlo a mano antes del próximo cruce con su equipo.
+        {veTodo
+          ? ' Ves las fichas de todo el club, las haya apuntado quien las haya apuntado.'
+          : ' Ves las que has apuntado tú y las de los equipos donde entrenas; al borrar una, solo deja de salirte a ti.'}
       </p>
 
       <div className="cabecera" style={{ marginTop: 0 }}>
