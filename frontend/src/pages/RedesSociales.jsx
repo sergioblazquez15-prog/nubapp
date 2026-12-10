@@ -19,7 +19,7 @@ import escudoAdnb from '../assets/escudo-adnb.png';
 import {
   dibujarCartelSemana, dibujarHistoriaPartido,
   dibujarCartelResultados, dibujarHistoriaResultado,
-  cargarImagen, ANCHO_CARTEL,
+  cargarImagen, ANCHO_CARTEL, PALETA_BALONCESTO,
 } from '../utils/cartelRedesSociales';
 
 const DIAS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -491,7 +491,7 @@ function PestanaBaloncestoHorarios({ escudoImg }) {
   useEffect(() => {
     if (!escudoImg || !canvasPreviewRef.current || grupos.length === 0) return;
     setGenerando(true);
-    dibujarCartelSemana(canvasPreviewRef.current, { grupos, descansos: [], escudoImg }).then((alto) => {
+    dibujarCartelSemana(canvasPreviewRef.current, { grupos, descansos: [], escudoImg, paleta: PALETA_BALONCESTO }).then((alto) => {
       canvasPreviewRef.current.style.width = '100%';
       canvasPreviewRef.current.style.maxWidth = '380px';
       canvasPreviewRef.current.style.height = `${(380 * alto) / ANCHO_CARTEL}px`;
@@ -515,6 +515,7 @@ function PestanaBaloncestoHorarios({ escudoImg }) {
         sede: f.sede,
         localVisitante: f.localVisitante,
         escudoImg,
+        paleta: PALETA_BALONCESTO,
       });
       descargarCanvas(canvasOcultoRef.current, `historia-${f.equipoNombre}-vs-${f.rival}.png`.replace(/\s+/g, '-'));
     } finally {
@@ -604,7 +605,7 @@ function PestanaBaloncestoResultados({ escudoImg }) {
   useEffect(() => {
     if (!escudoImg || !canvasPreviewRef.current || grupos.length === 0) return;
     setGenerando(true);
-    dibujarCartelResultados(canvasPreviewRef.current, { grupos, escudoImg }).then((alto) => {
+    dibujarCartelResultados(canvasPreviewRef.current, { grupos, escudoImg, paleta: PALETA_BALONCESTO }).then((alto) => {
       canvasPreviewRef.current.style.width = '100%';
       canvasPreviewRef.current.style.maxWidth = '380px';
       canvasPreviewRef.current.style.height = `${(380 * alto) / ANCHO_CARTEL}px`;
@@ -629,6 +630,7 @@ function PestanaBaloncestoResultados({ escudoImg }) {
         sede: f.sede,
         localVisitante: f.localVisitante,
         escudoImg,
+        paleta: PALETA_BALONCESTO,
       });
       descargarCanvas(canvasOcultoRef.current, `resultado-${f.equipoNombre}-vs-${f.rival}.png`.replace(/\s+/g, '-'));
     } finally {

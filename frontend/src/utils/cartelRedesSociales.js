@@ -41,6 +41,25 @@ const COLOR_VICTORIA_SOBRE_NEGRO = '#5fd386';
 const COLOR_DERROTA_SOBRE_NEGRO = '#e2695c';
 const COLOR_EMPATE_SOBRE_NEGRO = 'rgba(243, 239, 227, 0.75)';
 
+// Paleta de acento: todo el cartel es negro + papel igual en los dos
+// deportes, lo único que cambia es el color "de marca" (antes siempre
+// dorado, pensado solo para fútbol). Baloncesto pidió expresamente negro
+// + NARANJA en vez de negro + dorado, para distinguir de un vistazo los
+// carteles de un deporte y otro - pero debe llevar el mismo escudo y
+// permitir los mismos datos a mano que ya tenía el de fútbol, así que
+// todo el resto del dibujo (textos, chips, tarjeta, pie de club...) se
+// deja tal cual y solo se le pasa esta paleta distinta.
+export const PALETA_FUTBOL = {
+  acento: COLOR_DORADO,
+  acentoSuave: COLOR_DORADO_SUAVE,
+  borde: 'rgba(201,162,39,0.4)',
+};
+export const PALETA_BALONCESTO = {
+  acento: '#e8720f',
+  acentoSuave: '#f5b27a',
+  borde: 'rgba(232,114,15,0.4)',
+};
+
 function colorResultadoSobreNegro(tipo) {
   if (tipo === 'victoria') return COLOR_VICTORIA_SOBRE_NEGRO;
   if (tipo === 'derrota') return COLOR_DERROTA_SOBRE_NEGRO;
@@ -141,17 +160,17 @@ function dibujarPinSede(ctx, cx, cy, radio, color) {
   ctx.restore();
 }
 
-function dibujarPieClub(ctx, x, w, y, alto) {
+function dibujarPieClub(ctx, x, w, y, alto, paleta = PALETA_FUTBOL) {
   ctx.fillStyle = COLOR_NEGRO;
   ctx.fillRect(x, y, w, alto);
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `600 22px ${FUENTE_TEXTO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const anchoTexto = textoEspaciado(ctx, 'AGRUPACIÓN DEPORTIVA NUEVO BAZTÁN', x + w / 2, y + alto / 2, 4);
   const anchoLinea = 70;
   const huecoLinea = 24;
-  ctx.strokeStyle = COLOR_DORADO;
+  ctx.strokeStyle = paleta.acento;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(x + w / 2 - anchoTexto / 2 - huecoLinea - anchoLinea, y + alto / 2);
@@ -174,7 +193,7 @@ function dibujarPieClub(ctx, x, w, y, alto) {
 // Devuelve el alto final usado (el canvas se deja ya con ese tamaño).
 export async function dibujarCartelSemana(canvas, datos) {
   await esperarFuentes();
-  const { grupos, descansos, escudoImg } = datos;
+  const { grupos, descansos, escudoImg, paleta = PALETA_FUTBOL } = datos;
   const W = ANCHO_CARTEL;
   const stripW = 190;
   const dividerW = 10;
@@ -203,7 +222,7 @@ export async function dibujarCartelSemana(canvas, datos) {
   ctx.fillRect(0, 0, W, altoTotal);
   ctx.fillStyle = COLOR_NEGRO;
   ctx.fillRect(0, 0, stripW, altoTotal);
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.fillRect(stripW, 0, dividerW, altoTotal);
 
   // Escudo en la franja negra
@@ -214,7 +233,7 @@ export async function dibujarCartelSemana(canvas, datos) {
   }
 
   // Cabecera
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `600 24px ${FUENTE_TEXTO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -225,11 +244,11 @@ export async function dibujarCartelSemana(canvas, datos) {
   ctx.font = `400 128px ${FUENTE_TITULO}`;
   ctx.fillText('PARTIDOS', mainX + mainW / 2, 230);
 
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `400 58px ${FUENTE_TITULO}`;
   ctx.fillText('DEL FIN DE SEMANA', mainX + mainW / 2, 300);
 
-  ctx.strokeStyle = COLOR_DORADO;
+  ctx.strokeStyle = paleta.acento;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(mainX + mainW / 2 - 140, 330);
@@ -263,7 +282,7 @@ export async function dibujarCartelSemana(canvas, datos) {
       ctx.beginPath();
       ctx.roundRect(chipX, chipY, chipW, chipH, 8);
       ctx.fill();
-      ctx.fillStyle = COLOR_DORADO_SUAVE;
+      ctx.fillStyle = paleta.acentoSuave;
       ctx.textAlign = 'center';
       ctx.fillText(horaTxt, chipX + chipW / 2, chipY + chipH / 2 + 1);
 
@@ -293,7 +312,7 @@ export async function dibujarCartelSemana(canvas, datos) {
 
       if (sedeTxt) {
         const sedeX = mainX + mainW - padInterno - ctx.measureText(sedeTxt).width - 22;
-        dibujarPinSede(ctx, sedeX - 14, y + altoFila / 2, 7, COLOR_DORADO);
+        dibujarPinSede(ctx, sedeX - 14, y + altoFila / 2, 7, paleta.acento);
         ctx.font = `600 15px ${FUENTE_TEXTO}`;
         ctx.fillStyle = COLOR_TEXTO_TENUE;
         ctx.textAlign = 'left';
@@ -311,7 +330,7 @@ export async function dibujarCartelSemana(canvas, datos) {
   if (descansos.length > 0) {
     ctx.fillStyle = COLOR_NEGRO;
     ctx.fillRect(mainX, y, mainW, altoDescansoTitulo);
-    ctx.fillStyle = COLOR_DORADO;
+    ctx.fillStyle = paleta.acento;
     ctx.font = `700 24px ${FUENTE_TEXTO}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -326,7 +345,7 @@ export async function dibujarCartelSemana(canvas, datos) {
       ctx.textAlign = 'left';
       ctx.fillText((d.equipoNombre || '').toUpperCase(), mainX + padInterno, y + altoDescansoFila / 2);
       ctx.font = `600 18px ${FUENTE_TEXTO}`;
-      ctx.fillStyle = COLOR_DORADO;
+      ctx.fillStyle = paleta.acento;
       ctx.textAlign = 'right';
       ctx.fillText('DESCANSA', mainX + mainW - padInterno, y + altoDescansoFila / 2);
       y += altoDescansoFila;
@@ -334,7 +353,7 @@ export async function dibujarCartelSemana(canvas, datos) {
     y += 14;
   }
 
-  dibujarPieClub(ctx, 0, W, y, altoFooter);
+  dibujarPieClub(ctx, 0, W, y, altoFooter, paleta);
 
   return altoTotal;
 }
@@ -344,7 +363,10 @@ export async function dibujarCartelSemana(canvas, datos) {
 // datos = { equipoNombre, rival, fechaTexto, horaTexto, sede, localVisitante, escudoImg }
 export async function dibujarHistoriaPartido(canvas, datos) {
   await esperarFuentes();
-  const { equipoNombre, rival, fechaTexto, horaTexto, sede, localVisitante, escudoImg } = datos;
+  const {
+    equipoNombre, rival, fechaTexto, horaTexto, sede, localVisitante, escudoImg,
+    paleta = PALETA_FUTBOL,
+  } = datos;
   const W = ANCHO_HISTORIA;
   const H = ALTO_HISTORIA;
   canvas.width = W;
@@ -359,7 +381,7 @@ export async function dibujarHistoriaPartido(canvas, datos) {
   function dibujarFranjaDiagonal(yCentro, grosor, alpha) {
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = COLOR_DORADO;
+    ctx.fillStyle = paleta.acento;
     ctx.beginPath();
     ctx.moveTo(0, yCentro - grosor / 2 + 110);
     ctx.lineTo(W, yCentro - grosor / 2 - 110);
@@ -393,7 +415,7 @@ export async function dibujarHistoriaPartido(canvas, datos) {
   ctx.font = `600 30px ${FUENTE_TEXTO}`;
   ctx.fillText(localVisitante === 'visitante' ? '(FUERA DE CASA)' : '(EN CASA)', W / 2, 665);
 
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `400 130px ${FUENTE_TITULO}`;
   ctx.fillText('VS', W / 2, 860);
 
@@ -413,11 +435,11 @@ export async function dibujarHistoriaPartido(canvas, datos) {
   ctx.beginPath();
   ctx.roundRect(90, tarjetaY, tarjetaAncho, tarjetaAlto, 24);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+  ctx.strokeStyle = paleta.borde;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = COLOR_DORADO_SUAVE;
+  ctx.fillStyle = paleta.acentoSuave;
   ctx.font = `700 50px ${FUENTE_TEXTO}`;
   const { tamano: tamFecha, texto: fechaFinal } = ajustarYTruncar(
     ctx, `${fechaTexto || 'Fecha por confirmar'}${horaTexto ? ' · ' + horaTexto : ''}`, 700, 50, 30, tarjetaAncho - 80
@@ -433,7 +455,7 @@ export async function dibujarHistoriaPartido(canvas, datos) {
     const anchoTxt = ctx.measureText(sede.toUpperCase()).width;
     const anchoBloque = radioPin * 2 + huecoPinTexto + anchoTxt;
     const inicioBloque = W / 2 - anchoBloque / 2;
-    dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, COLOR_DORADO);
+    dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, paleta.acento);
     ctx.fillStyle = COLOR_BLANCO_CALIDO;
     ctx.textAlign = 'left';
     ctx.fillText(sede.toUpperCase(), inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
@@ -441,7 +463,7 @@ export async function dibujarHistoriaPartido(canvas, datos) {
     ctx.restore();
   }
 
-  dibujarPieClub(ctx, 0, W, H - 130, 130);
+  dibujarPieClub(ctx, 0, W, H - 130, 130, paleta);
 
   return H;
 }
@@ -463,7 +485,7 @@ export async function dibujarHistoriaPartido(canvas, datos) {
 // }
 export async function dibujarCartelResultados(canvas, datos) {
   await esperarFuentes();
-  const { grupos, escudoImg } = datos;
+  const { grupos, escudoImg, paleta = PALETA_FUTBOL } = datos;
   const W = ANCHO_CARTEL;
   const stripW = 190;
   const dividerW = 10;
@@ -488,7 +510,7 @@ export async function dibujarCartelResultados(canvas, datos) {
   ctx.fillRect(0, 0, W, altoTotal);
   ctx.fillStyle = COLOR_NEGRO;
   ctx.fillRect(0, 0, stripW, altoTotal);
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.fillRect(stripW, 0, dividerW, altoTotal);
 
   if (escudoImg) {
@@ -497,7 +519,7 @@ export async function dibujarCartelResultados(canvas, datos) {
     ctx.drawImage(escudoImg, (stripW - escW) / 2, 46, escW, escH);
   }
 
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `600 24px ${FUENTE_TEXTO}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -508,11 +530,11 @@ export async function dibujarCartelResultados(canvas, datos) {
   ctx.font = `400 128px ${FUENTE_TITULO}`;
   ctx.fillText('RESULTADOS', mainX + mainW / 2, 230);
 
-  ctx.fillStyle = COLOR_DORADO;
+  ctx.fillStyle = paleta.acento;
   ctx.font = `400 58px ${FUENTE_TITULO}`;
   ctx.fillText('DEL FIN DE SEMANA', mainX + mainW / 2, 300);
 
-  ctx.strokeStyle = COLOR_DORADO;
+  ctx.strokeStyle = paleta.acento;
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(mainX + mainW / 2 - 140, 330);
@@ -588,7 +610,7 @@ export async function dibujarCartelResultados(canvas, datos) {
     y += espacioEntreGrupos;
   }
 
-  dibujarPieClub(ctx, 0, W, y, altoFooter);
+  dibujarPieClub(ctx, 0, W, y, altoFooter, paleta);
 
   return altoTotal;
 }
@@ -600,6 +622,7 @@ export async function dibujarHistoriaResultado(canvas, datos) {
   await esperarFuentes();
   const {
     equipoNombre, rival, resultadoPropio, resultadoRival, fechaTexto, sede, localVisitante, escudoImg,
+    paleta = PALETA_FUTBOL,
   } = datos;
   const W = ANCHO_HISTORIA;
   const H = ALTO_HISTORIA;
@@ -616,7 +639,7 @@ export async function dibujarHistoriaResultado(canvas, datos) {
   function dibujarFranjaDiagonal(yCentro, grosor, alpha) {
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = COLOR_DORADO;
+    ctx.fillStyle = paleta.acento;
     ctx.beginPath();
     ctx.moveTo(0, yCentro - grosor / 2 + 110);
     ctx.lineTo(W, yCentro - grosor / 2 - 110);
@@ -673,11 +696,11 @@ export async function dibujarHistoriaResultado(canvas, datos) {
   ctx.beginPath();
   ctx.roundRect(90, tarjetaY, tarjetaAncho, tarjetaAlto, 24);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(201,162,39,0.4)';
+  ctx.strokeStyle = paleta.borde;
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  ctx.fillStyle = COLOR_DORADO_SUAVE;
+  ctx.fillStyle = paleta.acentoSuave;
   ctx.font = `700 50px ${FUENTE_TEXTO}`;
   const { tamano: tamFecha, texto: fechaFinal } = ajustarYTruncar(
     ctx, fechaTexto || '', 700, 50, 30, tarjetaAncho - 80
@@ -693,7 +716,7 @@ export async function dibujarHistoriaResultado(canvas, datos) {
     const anchoTxt = ctx.measureText(sede.toUpperCase()).width;
     const anchoBloque = radioPin * 2 + huecoPinTexto + anchoTxt;
     const inicioBloque = W / 2 - anchoBloque / 2;
-    dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, COLOR_DORADO);
+    dibujarPinSede(ctx, inicioBloque + radioPin, tarjetaY + 185, radioPin, paleta.acento);
     ctx.fillStyle = COLOR_BLANCO_CALIDO;
     ctx.textAlign = 'left';
     ctx.fillText(sede.toUpperCase(), inicioBloque + radioPin * 2 + huecoPinTexto, tarjetaY + 198);
@@ -701,7 +724,7 @@ export async function dibujarHistoriaResultado(canvas, datos) {
     ctx.restore();
   }
 
-  dibujarPieClub(ctx, 0, W, H - 130, 130);
+  dibujarPieClub(ctx, 0, W, H - 130, 130, paleta);
 
   return H;
 }
