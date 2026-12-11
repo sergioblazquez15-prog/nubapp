@@ -71,7 +71,7 @@ export default function AnalisisVideo() {
   }
 
   return (
-    <div className="av-raiz" ref={rootRef}>
+    <div className={`av-raiz${pantallaCompleta ? ' av-pantalla-completa' : ''}`} ref={rootRef}>
       <div className="av-cabecera">
         <h1>⚽ Análisis <span>de vídeo</span></h1>
         <div className="av-hdr-right">

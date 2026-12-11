@@ -149,13 +149,19 @@
 .av-partido-picker select { min-width: 220px; }
 
 /* ===================== Pantalla completa (ver AnalisisVideo.jsx) =====================
-   Botón "⛶ Pantalla completa" -> Fullscreen API sobre el propio .av-raiz.
-   El vídeo pasa a verse mucho más grande aprovechando toda la pantalla, y
-   las acciones de crear corte (.av-actions) se ven en un lateral junto al
-   vídeo en vez de debajo - para eso .av-video-card ya trae dos hijos
-   fijos (.av-reproductor y .av-acciones-lateral) que en modo normal se
-   limitan a apilarse (sin flex, como antes) y en pantalla completa pasan
-   a ir en fila. Sin cambios de maquetación en el modo normal. */
+   Botón "⛶ Pantalla completa" -> Fullscreen API sobre el propio .av-raiz,
+   que además añade la clase .av-pantalla-completa (controlada por React,
+   no solo por el pseudo-selector :fullscreen - algunos navegadores/PWA
+   instalada no siempre recalculan bien los estilos de :fullscreen en
+   elementos anidados, así que la clase es la que manda de verdad y
+   :fullscreen queda solo como refuerzo). El vídeo pasa a verse mucho más
+   grande aprovechando toda la pantalla, y las acciones de crear corte
+   (.av-actions) se ven en un lateral junto al vídeo en vez de debajo -
+   para eso .av-video-card ya trae dos hijos fijos (.av-reproductor y
+   .av-acciones-lateral) que en modo normal se limitan a apilarse (sin
+   flex, como antes) y en pantalla completa pasan a ir en fila. Sin
+   cambios de maquetación en el modo normal. */
+.av-raiz.av-pantalla-completa,
 .av-raiz:fullscreen,
 .av-raiz:-webkit-full-screen {
   width: 100vw;
@@ -164,18 +170,30 @@
   display: flex;
   flex-direction: column;
 }
+.av-raiz.av-pantalla-completa .av-main,
 .av-raiz:fullscreen .av-main,
 .av-raiz:-webkit-full-screen .av-main {
   flex: 1;
   min-height: 0;
   overflow: hidden;
   align-items: stretch;
+  /* Sin esto la fila de la rejilla se queda en "auto" (tan alta como
+     pida el contenido - los botones de acción apilados en una sola
+     columna son muy altos) y nada de lo de abajo (max-height/overflow)
+     tiene ya nada que limitar, así que todo se desborda por debajo del
+     vídeo en vez de quedarse contenido en su lateral. Con la fila fijada
+     a la altura disponible, el resto (overflow-y:auto, max-height:100%)
+     funciona de verdad. */
+  grid-template-rows: minmax(0, 1fr);
 }
+.av-raiz.av-pantalla-completa .av-main > .av-stack,
 .av-raiz:fullscreen .av-main > .av-stack,
 .av-raiz:-webkit-full-screen .av-main > .av-stack {
   min-height: 0;
+  height: 100%;
   overflow-y: auto;
 }
+.av-raiz.av-pantalla-completa .av-video-card,
 .av-raiz:fullscreen .av-video-card,
 .av-raiz:-webkit-full-screen .av-video-card {
   display: flex;
@@ -183,6 +201,7 @@
   gap: 14px;
   height: 100%;
 }
+.av-raiz.av-pantalla-completa .av-reproductor,
 .av-raiz:fullscreen .av-reproductor,
 .av-raiz:-webkit-full-screen .av-reproductor {
   flex: 1;
@@ -190,6 +209,7 @@
   overflow-y: auto;
   max-height: 100%;
 }
+.av-raiz.av-pantalla-completa .av-acciones-lateral,
 .av-raiz:fullscreen .av-acciones-lateral,
 .av-raiz:-webkit-full-screen .av-acciones-lateral {
   width: 300px;
@@ -197,11 +217,13 @@
   max-height: 100%;
   overflow-y: auto;
 }
+.av-raiz.av-pantalla-completa .av-acciones-lateral .av-actions,
 .av-raiz:fullscreen .av-acciones-lateral .av-actions,
 .av-raiz:-webkit-full-screen .av-acciones-lateral .av-actions {
   grid-template-columns: 1fr;
   margin-top: 0;
 }
+.av-raiz.av-pantalla-completa video,
 .av-raiz:fullscreen video,
 .av-raiz:-webkit-full-screen video {
   max-height: 80vh;
