@@ -179,42 +179,49 @@
   align-items: stretch;
   /* Sin esto la fila de la rejilla se queda en "auto" (tan alta como
      pida el contenido - los botones de acción apilados en una sola
-     columna son muy altos) y nada de lo de abajo (max-height/overflow)
-     tiene ya nada que limitar, así que todo se desborda por debajo del
-     vídeo en vez de quedarse contenido en su lateral. Con la fila fijada
-     a la altura disponible, el resto (overflow-y:auto, max-height:100%)
-     funciona de verdad. */
+     columna son muy altos) y nada de lo de abajo tiene ya nada que
+     limitar, así que todo se desborda por debajo del vídeo en vez de
+     quedarse contenido en su lateral. Con la fila fijada a la altura
+     disponible, el resto (overflow-y:auto) funciona de verdad. */
   grid-template-rows: minmax(0, 1fr);
 }
+/* A partir de aquí, TODO el alto se reparte con flex-grow/min-height:0
+   en cada nivel, nunca con height/max-height en porcentaje: un
+   porcentaje de alto solo se resuelve si el padre tiene un alto
+   "definido" en el sentido estricto de la especificación, y encadenado
+   a través de grid > flex > flex, Firefox lo da por "no definido" (y no
+   aplica el límite) en un punto donde Chrome sí lo resuelve - con
+   flex-grow no hay ambigüedad en ningún navegador. */
 .av-raiz.av-pantalla-completa .av-main > .av-stack,
 .av-raiz:fullscreen .av-main > .av-stack,
 .av-raiz:-webkit-full-screen .av-main > .av-stack {
   min-height: 0;
-  height: 100%;
   overflow-y: auto;
 }
 .av-raiz.av-pantalla-completa .av-video-card,
 .av-raiz:fullscreen .av-video-card,
 .av-raiz:-webkit-full-screen .av-video-card {
   display: flex;
-  align-items: flex-start;
+  flex: 1;
+  min-height: 0;
   gap: 14px;
-  height: 100%;
+  /* align-items por defecto (stretch): el reproductor y el lateral de
+     acciones llenan toda la altura disponible de la fila. */
 }
 .av-raiz.av-pantalla-completa .av-reproductor,
 .av-raiz:fullscreen .av-reproductor,
 .av-raiz:-webkit-full-screen .av-reproductor {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 100%;
 }
 .av-raiz.av-pantalla-completa .av-acciones-lateral,
 .av-raiz:fullscreen .av-acciones-lateral,
 .av-raiz:-webkit-full-screen .av-acciones-lateral {
   width: 300px;
   flex-shrink: 0;
-  max-height: 100%;
+  min-height: 0;
   overflow-y: auto;
 }
 .av-raiz.av-pantalla-completa .av-acciones-lateral .av-actions,
