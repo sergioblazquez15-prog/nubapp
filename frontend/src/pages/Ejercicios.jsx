@@ -1,30 +1,51 @@
-// Banco de ejercicios: independiente por deporte, con vídeos vinculados
-// (Instagram/TikTok). Compartido entre todo el cuerpo técnico: cualquiera
-// con rol técnico puede consultarlo y aportar; editar/borrar uno de otro
-// compañero es solo para dirección deportiva/administrador/coordinador.
+// Banco de ejercicios: independiente por deporte, con vídeo propio (los
+// paquetes importados, ver POST /ejercicios/importar-paquete) o vídeos
+// vinculados (Instagram/TikTok, el camino manual de siempre). Compartido
+// entre todo el cuerpo técnico: cualquiera con rol técnico puede
+// consultarlo y aportar; editar/borrar uno de otro compañero es solo
+// para dirección deportiva/administrador/coordinador. "Naturaleza" son
+// los bloques del paquete de Sergio (Activación/Técnica/Táctica/
+// Preparación física/Vuelta a la calma) - antes eran fisica/tecnica/
+// tactica, se amplían aquí para que el filtro cuadre con el paquete real.
 import { useEffect, useState } from 'react';
 import { api, urlMedia } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
 import { colorEtiqueta } from '../utils/colorEtiqueta';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
 
-const NATURALEZAS = ['fisica', 'tecnica', 'tactica'];
+const NATURALEZAS = ['Activación', 'Técnica', 'Táctica', 'Preparación física', 'Vuelta a la calma'];
 const TIPOLOGIAS_SUGERIDAS = [
-  'calentamiento', 'rondo', 'partido_condicionado', 'juego_reducido',
-  'tecnico', 'fisico', 'posesion', 'finalizacion', 'transiciones',
+  'Pase', 'Control', 'Conducción', 'Tiro', 'Acciones defensivas', 'Coordinación', 'Movilidad',
+  'Juego colectivo', 'Juego de posición', 'Juego interior', 'Posesión y progresión', 'Progresión',
+  'Progresión por dentro', 'Progresión y finalización', 'Finalización', 'Salida de balón',
+  'Presión', 'Presión alta', 'Presión tras pérdida', 'Transiciones', 'Contraataque', 'Repliegue',
+  'Bloque medio', 'Defensa organizada', 'Defensa del área', 'Amplitud', 'Amplitud y profundidad',
+  'Cambio de orientación', 'Ataque por banda', 'Velocidad', 'Velocidad máxima', 'Velocidad con balón',
+  'Velocidad de reacción', 'Velocidad y agilidad', 'Velocidad de juego', 'Agilidad', 'Agilidad con balón',
+  'Cambio de dirección', 'Fuerza', 'Fuerza-velocidad', 'Potencia', 'Potencia con balón', 'Pliometría',
+  'Resistencia', 'Resistencia específica', 'Core', 'Prevención de lesiones', 'Coordinación con balón',
+  'Flexibilidad', 'Precisión', 'Recuperación activa', 'Relajación',
 ];
 
 export default function Ejercicios() {
+  const { tieneRol } = useAuth();
+  const esDireccion = tieneRol('administrador', 'direccion_deportiva');
+
   const [deportes, setDeportes] = useState([]);
   const [deporteId, setDeporteId] = useState('');
   const [tipologia, setTipologia] = useState('');
   const [naturaleza, setNaturaleza] = useState('');
   const [q, setQ] = useState('');
+  const [soloDestacados, setSoloDestacados] = useState(false);
 
   const [ejercicios, setEjercicios] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [ejercicioAbiertoId, setEjercicioAbiertoId] = useState(null);
+
+  const [importando, setImportando] = useState(false);
+  const [resultadoImport, setResultadoImport] = useState(null);
 
   useEffect(() => {
     api.get('/deportes').then((lista) => {
@@ -41,6 +62,7 @@ export default function Ejercicios() {
       if (tipologia) parametros.set('tipologia', tipologia);
       if (naturaleza) parametros.set('naturaleza', naturaleza);
       if (q) parametros.set('q', q);
+      if (soloDestacados) parametros.set('destacado', 'true');
       setEjercicios(await api.get(`/ejercicios?${parametros.toString()}`));
       setError('');
     } catch (err) {
@@ -54,7 +76,7 @@ export default function Ejercicios() {
     const temporizador = setTimeout(cargar, 250);
     return () => clearTimeout(temporizador);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deporteId, tipologia, naturaleza, q]);
+  }, [deporteId, tipologia, naturaleza, q, soloDestacados]);
 
   async function crearEjercicio(datos) {
     await api.post('/ejercicios', { ...datos, deporteId });
@@ -67,6 +89,47 @@ export default function Ejercicios() {
     await api.delete(`/ejercicios/${id}`);
     if (ejercicioAbiertoId === id) setEjercicioAbiertoId(null);
     cargar();
+  }
+
+  async function alternarDestacado(id, destacadoActual) {
+    await api.put(`/ejercicios/${id}/destacado`, { destacado: !destacadoActual });
+    cargar();
+  }
+
+  // "Vaciar banco": pensado para usarse UNA sola vez, justo antes de
+  // importar un paquete que sustituye entero el banco de este deporte -
+  // ver nota de aviso junto al botón en la propia pantalla.
+  async function vaciarBanco() {
+    const deporte = deportes.find((d) => d.id === deporteId)?.nombre || 'este deporte';
+    if (!confirm(`¿Vaciar TODO el banco de ejercicios de ${deporte}? Se borran todos los ejercicios de este deporte sin posibilidad de deshacerlo.`)) return;
+    if (!confirm('Confirmación final: esto no se puede deshacer. ¿Seguro que quieres continuar?')) return;
+    try {
+      const resultado = await api.delete(`/ejercicios/vaciar?deporteId=${deporteId}`);
+      setResultadoImport(null);
+      setError('');
+      alert(`Banco vaciado: se han borrado ${resultado.borrados} ejercicios.`);
+      cargar();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function importarPaquete(archivo) {
+    setImportando(true);
+    setResultadoImport(null);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('zip', archivo);
+      formData.append('deporteId', deporteId);
+      const resultado = await api.postFile('/ejercicios/importar-paquete', formData);
+      setResultadoImport(resultado);
+      cargar();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setImportando(false);
+    }
   }
 
   if (ejercicioAbiertoId) {
@@ -89,16 +152,25 @@ export default function Ejercicios() {
       </div>
       <CabeceraInforme titulo="Banco de ejercicios" subtitulo={deportes.find((d) => d.id === deporteId)?.nombre} />
 
+      <div className="acciones-fila" style={{ margin: '4px 0 12px' }}>
+        <button className={soloDestacados ? 'boton-enlace' : ''} onClick={() => setSoloDestacados(false)}>
+          Banco completo
+        </button>
+        <button className={soloDestacados ? '' : 'boton-enlace'} onClick={() => setSoloDestacados(true)}>
+          🐯 Destacados
+        </button>
+      </div>
+
       <div className="barra-filtros">
         <select value={deporteId} onChange={(e) => setDeporteId(e.target.value)}>
           {deportes.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
         </select>
         <select value={naturaleza} onChange={(e) => setNaturaleza(e.target.value)}>
-          <option value="">Cualquier naturaleza</option>
+          <option value="">Cualquier bloque</option>
           {NATURALEZAS.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
         <input
-          list="tipologias-sugeridas" placeholder="Tipología (ej: rondo)"
+          list="tipologias-sugeridas" placeholder="Contenido (ej: Pase)"
           value={tipologia} onChange={(e) => setTipologia(e.target.value)}
         />
         <datalist id="tipologias-sugeridas">
@@ -108,6 +180,38 @@ export default function Ejercicios() {
       </div>
 
       {error && <p className="error">{error}</p>}
+
+      {esDireccion && (
+        <div className="tarjeta" style={{ marginBottom: 16 }}>
+          <h3 style={{ marginTop: 0 }}>📦 Importar paquete de ejercicios</h3>
+          <p className="nota">
+            Sube el .zip de un bloque (tal como lo exportas: ejercicios.json + carpeta medios/) para dar de
+            alta o actualizar esos ejercicios de golpe, con su vídeo, PDF e imagen. Si un ejercicio ya existe
+            (mismo identificador de origen) se actualiza en vez de duplicarse.
+          </p>
+          <label className="boton-enlace" style={{ cursor: 'pointer' }}>
+            {importando ? 'Importando…' : '📦 Elegir .zip e importar'}
+            <input
+              type="file" accept=".zip" style={{ display: 'none' }} disabled={importando}
+              onChange={(e) => { const f = e.target.files?.[0]; if (f) importarPaquete(f); e.target.value = ''; }}
+            />
+          </label>
+          {resultadoImport && (
+            <p className="nota" style={{ marginTop: 8 }}>
+              {resultadoImport.creados} creados, {resultadoImport.actualizados} actualizados de {resultadoImport.total}.
+              {resultadoImport.errores?.length > 0 && (
+                <> {resultadoImport.errores.length} con error: {resultadoImport.errores.join(' · ')}</>
+              )}
+            </p>
+          )}
+          <p className="nota" style={{ marginTop: 12, fontSize: 12 }}>
+            ⚠️ Antes de importar por primera vez el paquete que sustituye TODO el banco actual de este
+            deporte, puedes vaciarlo con el botón de abajo. Úsalo solo la primera vez: si lo pulsas entre un
+            bloque y otro, borrarías los bloques que ya hubieras importado.
+          </p>
+          <button className="boton-peligro" onClick={vaciarBanco}>🗑️ Vaciar banco de este deporte</button>
+        </div>
+      )}
 
       {mostrarFormulario && <FormularioEjercicio onCrear={crearEjercicio} />}
 
@@ -119,14 +223,27 @@ export default function Ejercicios() {
         <div className="tarjetas-dashboard">
           {ejercicios.map((e) => (
             <div key={e.id} className="tarjeta tarjeta-dashboard tarjeta-ejercicio">
-              {e.imagenUrl && (
+              {e.videoUrl ? (
+                <video className="video-tarjeta-ejercicio" controls preload="metadata" src={urlMedia(e.videoUrl)} />
+              ) : e.imagenUrl && (
                 <button className="boton-enlace" style={{ padding: 0, display: 'block' }} onClick={() => setEjercicioAbiertoId(e.id)}>
                   <img src={urlMedia(e.imagenUrl)} alt="" className="miniatura-esquema-ejercicio" />
                 </button>
               )}
-              <button className="boton-enlace titulo-tarjeta-ejercicio" onClick={() => setEjercicioAbiertoId(e.id)}>
-                {e.titulo}
-              </button>
+              <div className="acciones-fila" style={{ justifyContent: 'space-between' }}>
+                <button className="boton-enlace titulo-tarjeta-ejercicio" onClick={() => setEjercicioAbiertoId(e.id)}>
+                  {e.titulo}
+                </button>
+                {e.destacado && !esDireccion && <span title="Ejercicio destacado">🐯</span>}
+                {esDireccion && (
+                  <button
+                    className="boton-enlace" title={e.destacado ? 'Quitar de destacados' : 'Marcar como destacado'}
+                    onClick={() => alternarDestacado(e.id, e.destacado)}
+                  >
+                    {e.destacado ? '🐯 Quitar' : '☆ Destacar'}
+                  </button>
+                )}
+              </div>
               <div className="etiquetas-roles" style={{ margin: '4px 0' }}>
                 {e.tipologia && <span className={`etiqueta-suave ${colorEtiqueta(e.tipologia)}`}>{e.tipologia}</span>}
                 {e.naturaleza && <span className={`etiqueta-suave ${colorEtiqueta(e.naturaleza)}`}>{e.naturaleza}</span>}
@@ -305,6 +422,8 @@ function FormularioEditarEjercicio({ ejercicio, onGuardar }) {
 }
 
 function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
+  const { tieneRol } = useAuth();
+  const esDireccion = tieneRol('administrador', 'direccion_deportiva');
   const [ejercicio, setEjercicio] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
@@ -360,9 +479,24 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
     cargar();
   }
 
+  async function alternarDestacado() {
+    await api.put(`/ejercicios/${ejercicioId}/destacado`, { destacado: !ejercicio.destacado });
+    cargar();
+  }
+
   if (cargando) return <p className="cargando">Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
   if (!ejercicio) return null;
+
+  const d = ejercicio.detalle || {};
+  const listaConTitulo = (titulo, lista) => lista?.length > 0 && (
+    <div className="bloque-ficha">
+      <h3 style={{ marginTop: 0 }}>{titulo}</h3>
+      <ul className="lista-dashboard">
+        {lista.map((item, i) => <li key={i}>{item}</li>)}
+      </ul>
+    </div>
+  );
 
   return (
     <div className="pantalla-ejercicio-detalle">
@@ -370,9 +504,12 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
       <CabeceraInforme titulo="Ejercicio" subtitulo={ejercicio.titulo} />
 
       <div className="cabecera">
-        <h1>{ejercicio.titulo}</h1>
+        <h1>{ejercicio.titulo} {ejercicio.destacado && <span title="Ejercicio destacado">🐯</span>}</h1>
         <div className="acciones-fila">
           <BotonInforme titulo={`ejercicio ${ejercicio.titulo}`} />
+          {esDireccion && (
+            <button onClick={alternarDestacado}>{ejercicio.destacado ? '🐯 Quitar destacado' : '☆ Marcar destacado'}</button>
+          )}
           <button onClick={() => setEditando((v) => !v)}>{editando ? 'Cancelar' : '✎ Editar datos'}</button>
           <button className="boton-peligro" onClick={onEliminar}>Eliminar ejercicio</button>
         </div>
@@ -389,7 +526,30 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
         {ejercicio.espacio && ` · ${ejercicio.espacio}`}
         {ejercicio.numJugadores && ` · ${ejercicio.numJugadores} jugadores`}
         {ejercicio.duracionMin && ` · ${ejercicio.duracionMin} min`}
+        {d.series && ` · Series: ${d.series}`}
+        {d.intensidad && ` · Intensidad: ${d.intensidad}`}
       </p>
+      <p className="nota">
+        {[d.enfoque, d.especificidad, d.momento, d.modalidad, d.sistema, d.parteSesion].filter(Boolean).join(' · ')}
+      </p>
+
+      {ejercicio.videoUrl && (
+        <div className="bloque-ficha">
+          <h2>🎥 Vídeo</h2>
+          <video className="video-ejercicio-detalle" controls preload="metadata" src={urlMedia(ejercicio.videoUrl)} />
+        </div>
+      )}
+
+      {ejercicio.pdfUrl && (
+        <p><a href={urlMedia(ejercicio.pdfUrl)} target="_blank" rel="noreferrer">📄 Ficha en PDF</a></p>
+      )}
+
+      {listaConTitulo('🎯 Objetivos', d.objetivos)}
+      {listaConTitulo('📏 Reglas', d.reglas)}
+      {listaConTitulo('🗣️ Consignas', d.consignas)}
+      {listaConTitulo('🔁 Variantes', d.variantes)}
+      {listaConTitulo('🎒 Material', d.material)}
+      {d.autoria && <p className="nota" style={{ fontSize: 12 }}>{d.autoria}</p>}
 
       <div className="bloque-ficha">
         <h2>📐 Esquema visual</h2>

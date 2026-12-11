@@ -1402,6 +1402,29 @@ main {
   margin-bottom: 6px;
 }
 
+/* Los paquetes de ejercicios importados traen vídeo vertical (9:16) -
+   se recorta a una altura razonable para que la tarjeta no se dispare
+   en una rejilla de varias columnas. */
+.video-tarjeta-ejercicio {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 320px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  background: #000;
+  display: block;
+}
+
+.video-ejercicio-detalle {
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 9 / 16;
+  border-radius: 10px;
+  background: #000;
+  display: block;
+}
+
 .esquema-ejercicio-grande {
   max-width: 100%;
   max-height: 420px;
@@ -1421,6 +1444,26 @@ main {
   object-fit: cover;
   border-radius: 8px;
   flex-shrink: 0;
+}
+
+/* Crear sesión (Planificación general): huecos en blanco con un campo
+   de fútbol y renglones debajo, para que el entrenador dibuje/escriba a
+   mano al imprimir la plantilla - ver pages/metodologia/CrearSesion.jsx. */
+.campo-futbol-blanco {
+  margin-top: 6px;
+}
+
+.lineas-para-escribir {
+  margin-top: 14px;
+}
+
+.lineas-para-escribir div {
+  border-bottom: 1px solid #ccc;
+  height: 30px;
+}
+
+.hueco-sesion-impresion {
+  margin-bottom: 14px;
 }
 
 @media (max-width: 600px) {
@@ -1511,6 +1554,16 @@ main {
     margin: 6px 0 0;
     font-size: 11px;
     color: #666;
+  }
+
+  /* Crear sesión: que los renglones se noten bien en papel y cada hueco
+     no se parta entre dos páginas. */
+  .lineas-para-escribir div {
+    border-bottom: 1px solid #000;
+  }
+
+  .hueco-sesion-impresion {
+    break-inside: avoid;
   }
 }
 

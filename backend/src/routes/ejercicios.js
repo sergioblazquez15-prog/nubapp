@@ -10,9 +10,10 @@ const router = express.Router();
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
+const AdmZip = require('adm-zip');
 const pool = require('../config/db');
 const { autenticar } = require('../middleware/auth');
-const { requiereRol, GESTION_DEPORTIVA, PERSONAL_TECNICO } = require('../middleware/permisos');
+const { requiereRol, GESTION_DEPORTIVA, PERSONAL_TECNICO, ACCESO_TOTAL_LECTURA } = require('../middleware/permisos');
 
 // ---- imágenes: esquema del ejercicio (pizarra táctica) y miniatura de
 // cada vídeo vinculado. Alcance acordado para "crear ejercicio desde un
@@ -40,6 +41,49 @@ const subidaImagen = multer({
   },
 });
 
+// ---- importar paquete de ejercicios (ver POST /importar-paquete más
+// abajo): Sergio sube un .zip con el formato que él mismo documenta en
+// su LEEME.md (ejercicios.json + carpeta medios/<id>/<id>.mp4|.pdf|.png)
+// y aquí se descomprime, se copian los vídeos/PDF/imágenes a /uploads y
+// se da de alta (o actualiza, por origen_id) cada ejercicio. El .zip en
+// sí nunca se sirve ni se guarda más de lo necesario para leerlo: se
+// deja en una carpeta temporal y se borra al terminar.
+const CARPETA_TEMP_ZIPS = path.join(__dirname, '..', '..', 'uploads', 'tmp');
+fs.mkdirSync(CARPETA_TEMP_ZIPS, { recursive: true });
+const CARPETA_PAQUETES = path.join(__dirname, '..', '..', 'uploads', 'ejercicios', 'paquete');
+fs.mkdirSync(CARPETA_PAQUETES, { recursive: true });
+
+const subidaZip = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, CARPETA_TEMP_ZIPS),
+    filename: (req, file, cb) => cb(null, `paquete-${Date.now()}.zip`),
+  }),
+  limits: { fileSize: 1024 * 1024 * 1024 }, // 1 GB - un bloque entero de 100 ejercicios con vídeo cabe de sobra
+  fileFilter: (req, file, cb) => {
+    const esZip = file.mimetype === 'application/zip' || file.mimetype === 'application/x-zip-compressed'
+      || path.extname(file.originalname).toLowerCase() === '.zip';
+    if (!esZip) return cb(new Error('El archivo debe ser un .zip'));
+    cb(null, true);
+  },
+});
+
+// Copia un fichero de dentro del zip a su carpeta pública final
+// (uploads/ejercicios/paquete/<origenId>/<nombre-original>) y devuelve la
+// ruta pública (para guardar en video_url/pdf_url/imagen_url). rutaEnZip
+// es la ruta tal cual viene en ejercicios.json (ej. "medios/ACT-01/ACT-01.mp4"),
+// relativa a la raíz del paquete dentro del zip.
+function copiarMediaDelZip(zip, rutaEnZip, origenId) {
+  if (!rutaEnZip) return null;
+  const entrada = zip.getEntries().find((e) => e.entryName.replace(/\\/g, '/').endsWith(rutaEnZip.replace(/\\/g, '/')));
+  if (!entrada) return null;
+  const carpetaDestino = path.join(CARPETA_PAQUETES, origenId);
+  fs.mkdirSync(carpetaDestino, { recursive: true });
+  const nombreArchivo = path.basename(rutaEnZip);
+  const rutaDestino = path.join(carpetaDestino, nombreArchivo);
+  fs.writeFileSync(rutaDestino, entrada.getData());
+  return `/uploads/ejercicios/paquete/${origenId}/${nombreArchivo}`;
+}
+
 function filaAEjercicio(fila) {
   return {
     id: fila.id,
@@ -54,6 +98,10 @@ function filaAEjercicio(fila) {
     numJugadores: fila.num_jugadores,
     duracionMin: fila.duracion_min,
     imagenUrl: fila.imagen_url,
+    videoUrl: fila.video_url,
+    pdfUrl: fila.pdf_url,
+    destacado: fila.destacado,
+    detalle: fila.detalle || null,
     creadoPor: fila.creado_por,
   };
 }
@@ -80,7 +128,7 @@ async function puedeEditar(req, ejercicioId) {
 
 // GET /api/ejercicios?deporteId=&tipologia=&naturaleza=&q=
 router.get('/', autenticar, requiereRol(...PERSONAL_TECNICO), async (req, res) => {
-  const { deporteId, tipologia, naturaleza, q } = req.query;
+  const { deporteId, tipologia, naturaleza, q, destacado } = req.query;
   if (!deporteId) return res.status(400).json({ error: 'deporteId es obligatorio (el banco es independiente por deporte)' });
 
   const condiciones = ['e.deporte_id = $1'];
@@ -92,6 +140,10 @@ router.get('/', autenticar, requiereRol(...PERSONAL_TECNICO), async (req, res) =
   if (tipologia) condiciones.push(`e.tipologia = ${nuevoParametro(tipologia)}`);
   if (naturaleza) condiciones.push(`e.naturaleza = ${nuevoParametro(naturaleza)}`);
   if (q) condiciones.push(`(e.titulo ILIKE ${nuevoParametro(`%${q}%`)} OR e.descripcion ILIKE ${nuevoParametro(`%${q}%`)})`);
+  // "Destacados" (ejercicios tigre): pestaña aparte en el banco - ver
+  // Ejercicios.jsx. Sin este parámetro se listan todos, estén o no
+  // marcados (el destacado sigue viéndose también en su bloque normal).
+  if (destacado === 'true') condiciones.push('e.destacado = true');
 
   try {
     const { rows } = await pool.query(
@@ -186,6 +238,158 @@ router.put('/:id', autenticar, requiereRol(...PERSONAL_TECNICO), async (req, res
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al actualizar el ejercicio' });
+  }
+});
+
+// PUT /api/ejercicios/:id/destacado - marcar/desmarcar "ejercicio tigre".
+// Reservado a administrador y dirección deportiva (ni siquiera
+// coordinador): son quienes curan qué se destaca para todo el cuerpo
+// técnico. El ejercicio sigue saliendo también en su bloque normal -
+// esto solo añade una etiqueta, no lo mueve de sitio.
+router.put('/:id/destacado', autenticar, requiereRol(...ACCESO_TOTAL_LECTURA), async (req, res) => {
+  const { destacado } = req.body;
+  try {
+    const { rows } = await pool.query(
+      'UPDATE ejercicios SET destacado = $1 WHERE id = $2 RETURNING id',
+      [!!destacado, req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Ejercicio no encontrado' });
+    res.json({ ok: true, destacado: !!destacado });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al marcar el ejercicio' });
+  }
+});
+
+// DELETE /api/ejercicios/vaciar?deporteId= - vacía TODO el banco de ese
+// deporte de golpe. Pensado para usarse una sola vez, justo antes de
+// cargar un paquete nuevo que lo sustituye entero (p. ej. sustituir el
+// banco de fútbol por el paquete de 350 ejercicios propios de Sergio).
+// IMPORTANTE: debe ir declarado antes que DELETE /:id en este archivo -
+// si no, Express interpretaría "vaciar" como si fuera un :id.
+router.delete('/vaciar', autenticar, requiereRol(...ACCESO_TOTAL_LECTURA), async (req, res) => {
+  const { deporteId } = req.query;
+  if (!deporteId) return res.status(400).json({ error: 'deporteId es obligatorio' });
+  try {
+    const { rowCount } = await pool.query('DELETE FROM ejercicios WHERE deporte_id = $1', [deporteId]);
+    res.json({ ok: true, borrados: rowCount });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al vaciar el banco de ejercicios' });
+  }
+});
+
+// POST /api/ejercicios/importar-paquete - sube un .zip con un paquete de
+// ejercicios (formato de Sergio: ejercicios.json + medios/<id>/<id>.mp4|
+// .pdf|.png) y da de alta o actualiza (por origen_id) cada uno. Los
+// vídeos/PDF/imágenes se copian a uploads/ejercicios/paquete/<origenId>/
+// (mismo volumen que ya usan las fotos de deportistas y los esquemas de
+// ejercicios - persiste aunque se reconstruya el contenedor). Reservado
+// a administrador/dirección deportiva: es quien cura el banco completo.
+router.post('/importar-paquete', autenticar, requiereRol(...ACCESO_TOTAL_LECTURA), subidaZip.single('zip'), async (req, res) => {
+  const { deporteId } = req.body;
+  if (!req.file) return res.status(400).json({ error: 'Falta el archivo .zip' });
+  if (!deporteId) {
+    fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'deporteId es obligatorio' });
+  }
+
+  let zip;
+  try {
+    zip = new AdmZip(req.file.path);
+  } catch (err) {
+    fs.unlink(req.file.path, () => {});
+    return res.status(400).json({ error: 'No se ha podido abrir el .zip (¿está corrupto?)' });
+  }
+
+  try {
+    const entradaJson = zip.getEntries().find((e) => e.entryName.replace(/\\/g, '/').endsWith('ejercicios.json'));
+    if (!entradaJson) {
+      return res.status(400).json({ error: 'El .zip no contiene ningún "ejercicios.json"' });
+    }
+
+    let paquete;
+    try {
+      paquete = JSON.parse(entradaJson.getData().toString('utf8'));
+    } catch (err) {
+      return res.status(400).json({ error: 'El "ejercicios.json" del .zip no es un JSON válido' });
+    }
+
+    const lista = Array.isArray(paquete) ? paquete : paquete.ejercicios;
+    if (!Array.isArray(lista)) {
+      return res.status(400).json({ error: 'El "ejercicios.json" no tiene el campo "ejercicios" esperado' });
+    }
+
+    let creados = 0;
+    let actualizados = 0;
+    const errores = [];
+
+    for (const j of lista) {
+      if (!j.id || !j.nombre) {
+        errores.push(`Ejercicio sin "id" o sin "nombre", se omite: ${JSON.stringify(j).slice(0, 80)}…`);
+        continue;
+      }
+      try {
+        const videoUrl = copiarMediaDelZip(zip, j.medios?.video, j.id);
+        const pdfUrl = copiarMediaDelZip(zip, j.medios?.pdf, j.id);
+        const imagenUrl = copiarMediaDelZip(zip, j.medios?.imagen, j.id);
+
+        const duracionMin = (() => {
+          const numero = parseInt(j.duracion, 10);
+          return Number.isFinite(numero) ? numero : null;
+        })();
+
+        const detalle = {
+          enfoque: j.enfoque || null,
+          especificidad: j.especificidad || null,
+          momento: j.momento || null,
+          modalidad: j.modalidad || null,
+          sistema: j.sistema || null,
+          parteSesion: j.parte_sesion || null,
+          series: j.series || null,
+          intensidad: j.intensidad || null,
+          objetivos: j.objetivos || [],
+          reglas: j.reglas || [],
+          consignas: j.consignas || [],
+          variantes: j.variantes || [],
+          material: j.material || [],
+          autor: j.autor || null,
+          autoria: j.autoria || null,
+          duracionVideoS: j.medios?.duracion_video_s ?? null,
+        };
+
+        const { rows } = await pool.query(
+          `INSERT INTO ejercicios
+             (deporte_id, titulo, descripcion, tipologia, naturaleza, categoria_edad,
+              espacio, num_jugadores, duracion_min, imagen_url, video_url, pdf_url,
+              origen_id, detalle)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+           ON CONFLICT (origen_id) DO UPDATE SET
+             titulo = EXCLUDED.titulo, descripcion = EXCLUDED.descripcion,
+             tipologia = EXCLUDED.tipologia, naturaleza = EXCLUDED.naturaleza,
+             categoria_edad = EXCLUDED.categoria_edad, espacio = EXCLUDED.espacio,
+             num_jugadores = EXCLUDED.num_jugadores, duracion_min = EXCLUDED.duracion_min,
+             imagen_url = COALESCE(EXCLUDED.imagen_url, ejercicios.imagen_url),
+             video_url = COALESCE(EXCLUDED.video_url, ejercicios.video_url),
+             pdf_url = COALESCE(EXCLUDED.pdf_url, ejercicios.pdf_url),
+             detalle = EXCLUDED.detalle
+           RETURNING id, (xmax = 0) AS es_nuevo`,
+          [
+            deporteId, j.nombre, j.descripcion || null, j.contenido || null, j.bloque || null,
+            j.categorias || null, j.espacio || null, j.num_jugadores || null, duracionMin,
+            imagenUrl, videoUrl, pdfUrl, j.id, JSON.stringify(detalle),
+          ]
+        );
+        if (rows[0].es_nuevo) creados += 1; else actualizados += 1;
+      } catch (err) {
+        console.error(err);
+        errores.push(`${j.id} (${j.nombre}): ${err.message}`);
+      }
+    }
+
+    res.json({ ok: true, total: lista.length, creados, actualizados, errores });
+  } finally {
+    fs.unlink(req.file.path, () => {});
   }
 });
 

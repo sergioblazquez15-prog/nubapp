@@ -16,10 +16,33 @@ export default function AnalisisVideo() {
   const motorRef = useRef(null);
   const [partidos, setPartidos] = useState([]);
   const [partidoId, setPartidoId] = useState('');
+  const [pantallaCompleta, setPantallaCompleta] = useState(false);
 
   useEffect(() => {
     api.get('/partidos').then(setPartidos).catch(() => setPartidos([]));
   }, []);
+
+  // Pantalla completa real (Fullscreen API) sobre el propio panel de
+  // Análisis de vídeo: el vídeo se ve mucho más grande aprovechando toda
+  // la pantalla, y los botones de acción (crear corte) pasan a un lateral
+  // en vez de ir debajo (ver av-video-card/av-reproductor/
+  // av-acciones-lateral en el CSS). Se escucha "fullscreenchange" para
+  // que el botón/estado se mantenga en sync si el usuario sale con Esc.
+  useEffect(() => {
+    function alCambiar() {
+      setPantallaCompleta(document.fullscreenElement === rootRef.current);
+    }
+    document.addEventListener('fullscreenchange', alCambiar);
+    return () => document.removeEventListener('fullscreenchange', alCambiar);
+  }, []);
+
+  function alternarPantallaCompleta() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen();
+    } else if (rootRef.current?.requestFullscreen) {
+      rootRef.current.requestFullscreen().catch(() => {});
+    }
+  }
 
   useEffect(() => {
     if (!rootRef.current) return undefined;
@@ -60,69 +83,80 @@ export default function AnalisisVideo() {
             📂 Cargar vídeo
             <input type="file" id="av-file" accept="video/*" hidden />
           </label>
+          <button type="button" className="av-btn" onClick={alternarPantallaCompleta}>
+            {pantallaCompleta ? '✕ Salir de pantalla completa' : '⛶ Pantalla completa'}
+          </button>
         </div>
       </div>
 
       <div className="av-main">
         <div className="av-stack">
-          <div className="card">
-            {partidos.length > 0 && (
-              <div className="av-partido-picker">
-                <span className="av-lbl">Partido ya cargado en NUBAPP (opcional)</span>
-                <select value={partidoId} onChange={(e) => elegirPartido(e.target.value)}>
-                  <option value="">— Escribir los datos a mano —</option>
-                  {partidos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.equipoNombre} vs {p.rival} · {p.fecha ? p.fecha.slice(0, 10) : 'sin fecha'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+          {/* av-video-card: en pantalla completa pasa a disposición en
+              fila (ver analisisVideo.css) - el reproductor ocupa la
+              mayor parte del ancho y las acciones de crear corte se ven
+              en un lateral estrecho, en vez de debajo del vídeo. */}
+          <div className="card av-video-card">
+            <div className="av-reproductor">
+              {partidos.length > 0 && (
+                <div className="av-partido-picker">
+                  <span className="av-lbl">Partido ya cargado en NUBAPP (opcional)</span>
+                  <select value={partidoId} onChange={(e) => elegirPartido(e.target.value)}>
+                    <option value="">— Escribir los datos a mano —</option>
+                    {partidos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.equipoNombre} vs {p.rival} · {p.fecha ? p.fecha.slice(0, 10) : 'sin fecha'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            <div id="av-drop">
-              <div style={{ fontSize: 40 }}>🎥</div>
-              <div><b>Arrastra aquí el vídeo del partido</b><br />o pulsa «Cargar vídeo» arriba</div>
-              <div style={{ fontSize: 12 }}>El vídeo se abre en tu navegador, no se sube a ningún sitio.</div>
-            </div>
-            <div id="av-vwrap">
-              <video id="av-v" playsInline />
-              <div id="av-flash" />
+              <div id="av-drop">
+                <div style={{ fontSize: 40 }}>🎥</div>
+                <div><b>Arrastra aquí el vídeo del partido</b><br />o pulsa «Cargar vídeo» arriba</div>
+                <div style={{ fontSize: 12 }}>El vídeo se abre en tu navegador, no se sube a ningún sitio.</div>
+              </div>
+              <div id="av-vwrap">
+                <video id="av-v" playsInline />
+                <div id="av-flash" />
+              </div>
+
+              <div className="av-ctrls">
+                <button id="av-play" className="av-btn-gold" type="button">▶ Play</button>
+                <div className="av-grp">
+                  <button data-skip="-10" type="button">−10s</button><button data-skip="-5" type="button">−5s</button>
+                  <button data-skip="5" type="button">+5s</button><button data-skip="10" type="button">+10s</button>
+                </div>
+                <div className="av-grp"><span className="av-lbl">Velocidad</span>
+                  <button data-rate="1" className="on" type="button">x1</button>
+                  <button data-rate="1.5" type="button">x1.5</button>
+                  <button data-rate="2" type="button">x2</button>
+                </div>
+                <span id="av-time">00:00 / 00:00</span>
+              </div>
+
+              <div className="av-ctrls">
+                <div className="av-grp"><span className="av-lbl">Antes</span>
+                  <button data-pre="5" type="button">5s</button><button data-pre="10" className="on" type="button">10s</button>
+                </div>
+                <div className="av-grp"><span className="av-lbl">Después</span>
+                  <button data-post="5" className="on" type="button">5s</button><button data-post="10" type="button">10s</button>
+                </div>
+                <div className="av-grp"><span className="av-lbl">Acción de</span>
+                  <button data-team="pro" className="on" type="button">Nosotros</button><button data-team="riv" type="button">Rival</button>
+                </div>
+                <button id="av-undo" title="Borrar último corte (Retroceso)" type="button">↶ Deshacer</button>
+              </div>
+              <div id="av-safe">🔒 El vídeo se abre solo en tu navegador: no se sube ni ocupa espacio en el servidor.</div>
+
+              <div id="av-timeline" title="Haz clic para saltar a ese minuto">
+                <div id="av-tlprog" /><div id="av-tlhead" />
+              </div>
             </div>
 
-            <div className="av-ctrls">
-              <button id="av-play" className="av-btn-gold" type="button">▶ Play</button>
-              <div className="av-grp">
-                <button data-skip="-10" type="button">−10s</button><button data-skip="-5" type="button">−5s</button>
-                <button data-skip="5" type="button">+5s</button><button data-skip="10" type="button">+10s</button>
-              </div>
-              <div className="av-grp"><span className="av-lbl">Velocidad</span>
-                <button data-rate="1" className="on" type="button">x1</button>
-                <button data-rate="1.5" type="button">x1.5</button>
-                <button data-rate="2" type="button">x2</button>
-              </div>
-              <span id="av-time">00:00 / 00:00</span>
+            <div className="av-acciones-lateral">
+              <div className="av-actions" id="av-actions" />
             </div>
-
-            <div className="av-ctrls">
-              <div className="av-grp"><span className="av-lbl">Antes</span>
-                <button data-pre="5" type="button">5s</button><button data-pre="10" className="on" type="button">10s</button>
-              </div>
-              <div className="av-grp"><span className="av-lbl">Después</span>
-                <button data-post="5" className="on" type="button">5s</button><button data-post="10" type="button">10s</button>
-              </div>
-              <div className="av-grp"><span className="av-lbl">Acción de</span>
-                <button data-team="pro" className="on" type="button">Nosotros</button><button data-team="riv" type="button">Rival</button>
-              </div>
-              <button id="av-undo" title="Borrar último corte (Retroceso)" type="button">↶ Deshacer</button>
-            </div>
-            <div id="av-safe">🔒 El vídeo se abre solo en tu navegador: no se sube ni ocupa espacio en el servidor.</div>
-
-            <div id="av-timeline" title="Haz clic para saltar a ese minuto">
-              <div id="av-tlprog" /><div id="av-tlhead" />
-            </div>
-
-            <div className="av-actions" id="av-actions" />
           </div>
         </div>
 

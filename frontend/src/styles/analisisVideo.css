@@ -147,3 +147,62 @@
   padding-bottom: 10px; border-bottom: 1px solid var(--av-line);
 }
 .av-partido-picker select { min-width: 220px; }
+
+/* ===================== Pantalla completa (ver AnalisisVideo.jsx) =====================
+   Botón "⛶ Pantalla completa" -> Fullscreen API sobre el propio .av-raiz.
+   El vídeo pasa a verse mucho más grande aprovechando toda la pantalla, y
+   las acciones de crear corte (.av-actions) se ven en un lateral junto al
+   vídeo en vez de debajo - para eso .av-video-card ya trae dos hijos
+   fijos (.av-reproductor y .av-acciones-lateral) que en modo normal se
+   limitan a apilarse (sin flex, como antes) y en pantalla completa pasan
+   a ir en fila. Sin cambios de maquetación en el modo normal. */
+.av-raiz:fullscreen,
+.av-raiz:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+}
+.av-raiz:fullscreen .av-main,
+.av-raiz:-webkit-full-screen .av-main {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+.av-raiz:fullscreen .av-main > .av-stack,
+.av-raiz:-webkit-full-screen .av-main > .av-stack {
+  min-height: 0;
+  overflow-y: auto;
+}
+.av-raiz:fullscreen .av-video-card,
+.av-raiz:-webkit-full-screen .av-video-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  height: 100%;
+}
+.av-raiz:fullscreen .av-reproductor,
+.av-raiz:-webkit-full-screen .av-reproductor {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  max-height: 100%;
+}
+.av-raiz:fullscreen .av-acciones-lateral,
+.av-raiz:-webkit-full-screen .av-acciones-lateral {
+  width: 300px;
+  flex-shrink: 0;
+  max-height: 100%;
+  overflow-y: auto;
+}
+.av-raiz:fullscreen .av-acciones-lateral .av-actions,
+.av-raiz:-webkit-full-screen .av-acciones-lateral .av-actions {
+  grid-template-columns: 1fr;
+  margin-top: 0;
+}
+.av-raiz:fullscreen video,
+.av-raiz:-webkit-full-screen video {
+  max-height: 80vh;
+}
