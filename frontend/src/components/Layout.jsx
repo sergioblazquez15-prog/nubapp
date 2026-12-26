@@ -1,12 +1,16 @@
 // Cabecera + navegación, comunes a todas las pantallas ya logueadas.
 // Los enlaces que se muestran dependen del rol del usuario.
 //
-// Estructura agrupada (Dirección Deportiva / Competición / Scout /
-// Configuración) tal y como se acordó con el club. El monitor es el
-// perfil más limitado: dentro de "Dirección Deportiva" solo ve Fichas
-// individuales y Asistencia — nada de ejercicios, planificación,
-// plantillas ni competición. Cuotas y Usuarios siguen reservados a
-// administración/dirección deportiva (datos económicos y de cuentas).
+// Estructura agrupada (Datos plantilla / Planificación deportiva /
+// Competición / Scout / Redes sociales / Configuración), reorganizada a
+// petición de Sergio para separar mejor "datos de jugadores" de
+// "planificación del entrenador" y para que Competición tenga su propio
+// grupo con calendario, amistosos, partidos de competición, clasificación
+// y estadísticas por separado. El monitor es el perfil más limitado:
+// solo ve Plantillas, Fichas individuales, Asistencia y Sesiones — nada
+// de ejercicios, planificación, competición ni scout. Cuotas y Usuarios
+// siguen reservados a administración/dirección deportiva (datos
+// económicos y de cuentas).
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import escudoAdnb from '../assets/escudo-adnb.png';
@@ -58,14 +62,21 @@ export function Layout() {
 
           {veDireccionDeportiva && (
             <div className="grupo-nav">
-              <div className="grupo-nav-titulo">Dirección deportiva</div>
+              <div className="grupo-nav-titulo">Datos plantilla</div>
+              {(veAmplioDireccionDeportiva || tieneRol('monitor')) && <EnlaceNav to="/equipos" icono="⚽">Plantillas</EnlaceNav>}
+              {veFichaYAsistencia && <EnlaceNav to="/deportistas" icono="🧑‍🤝‍🧑">Fichas individuales</EnlaceNav>}
+              {tieneRol(...GESTION_DEPORTIVA) && <EnlaceNav to="/solicitudes-alta" icono="📨">Solicitudes de alta</EnlaceNav>}
+            </div>
+          )}
+
+          {veDireccionDeportiva && (
+            <div className="grupo-nav">
+              <div className="grupo-nav-titulo">Planificación deportiva</div>
               {veAmplioDireccionDeportiva && <EnlaceNav to="/ejercicios" icono="📋">Base de ejercicios</EnlaceNav>}
               {veAmplioDireccionDeportiva && <EnlaceNav to="/metodologia" icono="🗓️">Planificación general</EnlaceNav>}
-              {(veAmplioDireccionDeportiva || tieneRol('monitor')) && <EnlaceNav to="/equipos" icono="⚽">Plantillas</EnlaceNav>}
-              {veAmplioDireccionDeportiva && <EnlaceNav to="/partidos" icono="🏟️">Partidos</EnlaceNav>}
-              {veFichaYAsistencia && <EnlaceNav to="/deportistas" icono="🧑‍🤝‍🧑">Fichas individuales</EnlaceNav>}
+              {veFichaYAsistencia && <EnlaceNav to="/sesiones" icono="🗒️">Sesiones</EnlaceNav>}
               {veFichaYAsistencia && <EnlaceNav to="/asistencia" icono="✅">Asistencia</EnlaceNav>}
-              {tieneRol(...GESTION_DEPORTIVA) && <EnlaceNav to="/solicitudes-alta" icono="📨">Solicitudes de alta</EnlaceNav>}
+              {veAmplioDireccionDeportiva && <EnlaceNav to="/informes-partido" icono="📄">Informes de partido</EnlaceNav>}
               {tieneRol(...GESTION_DEPORTIVA) && <EnlaceNav to="/festivos" icono="📅">Días festivos</EnlaceNav>}
             </div>
           )}
@@ -73,14 +84,19 @@ export function Layout() {
           {veAmplioDireccionDeportiva && (
             <div className="grupo-nav">
               <div className="grupo-nav-titulo">Competición</div>
-              <EnlaceNav to="/competiciones" icono="🏆">Amistosos y competiciones</EnlaceNav>
+              <EnlaceNav to="/partidos" icono="🏟️">Calendario total</EnlaceNav>
+              <EnlaceNav to="/amistosos" icono="🤝">Amistosos</EnlaceNav>
+              <EnlaceNav to="/partidos-competicion" icono="🏆">Partidos de competición</EnlaceNav>
+              <EnlaceNav to="/clasificacion" icono="📊">Clasificación</EnlaceNav>
+              <EnlaceNav to="/estadisticas" icono="📈">Estadísticas</EnlaceNav>
             </div>
           )}
 
           {veAmplioDireccionDeportiva && (
             <div className="grupo-nav">
               <div className="grupo-nav-titulo">Scout</div>
-              <EnlaceNav to="/scout" icono="🔎">Vídeo y jugadores rivales</EnlaceNav>
+              <EnlaceNav to="/scout/video" icono="🎥">Vídeo</EnlaceNav>
+              <EnlaceNav to="/scout/jugadores-rivales" icono="🔎">Jugadores rivales</EnlaceNav>
             </div>
           )}
 

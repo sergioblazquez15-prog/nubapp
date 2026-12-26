@@ -2,6 +2,16 @@
 // manejo de errores para no repetir fetch + try/catch en cada pantalla.
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
+// Si el usuario tiene acceso a varios perfiles de deportista (el suyo
+// propio y/o el de varios hijos, ver "Mi app") y ha elegido uno en
+// concreto, esta cabecera le dice al backend cuál usar en ESTA petición
+// (ver middleware/auth.js) - así "Mi app" puede cambiar de perfil sin
+// tener que volver a hacer login.
+function cabeceraPerfilActivo() {
+  const perfilActivo = localStorage.getItem('nubapp_perfil_activo');
+  return perfilActivo ? { 'X-Deportista-Id': perfilActivo } : {};
+}
+
 async function peticion(ruta, opciones = {}) {
   const token = localStorage.getItem('nubapp_token');
 
@@ -10,6 +20,7 @@ async function peticion(ruta, opciones = {}) {
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...cabeceraPerfilActivo(),
       ...opciones.headers,
     },
     body: opciones.body ? JSON.stringify(opciones.body) : undefined,

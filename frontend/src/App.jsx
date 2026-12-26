@@ -12,7 +12,16 @@ import Ejercicios from './pages/Ejercicios';
 import Metodologia from './pages/Metodologia';
 import Competiciones from './pages/Competiciones';
 import Asistencia from './pages/Asistencia';
+import Sesiones from './pages/Sesiones';
+import Amistosos from './pages/Amistosos';
+import PartidosCompeticion from './pages/PartidosCompeticion';
+import InformePartido from './pages/InformePartido';
+import InformesPartido from './pages/InformesPartido';
+import Clasificacion from './pages/Clasificacion';
+import Estadisticas from './pages/Estadisticas';
 import Scout from './pages/Scout';
+import AnalisisVideo from './pages/scout/AnalisisVideo';
+import JugadoresRivales from './pages/scout/JugadoresRivales';
 import RedesSociales from './pages/RedesSociales';
 import TraspasoTemporada from './pages/TraspasoTemporada';
 import Festivos from './pages/Festivos';
@@ -112,6 +121,14 @@ export default function App() {
           }
         />
         <Route
+          path="/sesiones"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO_Y_MONITOR}>
+              <Sesiones />
+            </RutaProtegida>
+          }
+        />
+        <Route
           path="/equipos"
           element={
             <RutaProtegida roles={PERSONAL_TECNICO_Y_MONITOR}>
@@ -128,6 +145,54 @@ export default function App() {
             // botón de crear/editar/eliminar/directo.
             <RutaProtegida roles={[...PERSONAL_TECNICO, 'community_manager']}>
               <Partidos />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/amistosos"
+          element={
+            <RutaProtegida roles={[...PERSONAL_TECNICO, 'community_manager']}>
+              <Amistosos />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/partidos-competicion"
+          element={
+            <RutaProtegida roles={[...PERSONAL_TECNICO, 'community_manager']}>
+              <PartidosCompeticion />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/informes-partido"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <InformesPartido />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/partidos/:id/informe"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <InformePartido />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/clasificacion"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <Clasificacion />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/estadisticas"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <Estadisticas />
             </RutaProtegida>
           }
         />
@@ -176,6 +241,22 @@ export default function App() {
           element={
             <RutaProtegida roles={PERSONAL_TECNICO}>
               <Scout />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/scout/video"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <AnalisisVideo />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/scout/jugadores-rivales"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <JugadoresRivales />
             </RutaProtegida>
           }
         />

@@ -58,13 +58,30 @@ function formatoFechaCorta(iso) {
 }
 
 export default function DeportistaApp() {
-  const { usuario, cerrarSesion } = useAuth();
+  const { usuario, cerrarSesion, cambiarPerfil } = useAuth();
   const deportistaId = usuario?.deportistaId;
 
   const [tab, setTab] = useState('inicio');
   const [mesOffset, setMesOffset] = useState(0);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  // Cambiar de perfil (ver cabecera más abajo): solo tiene sentido cuando
+  // este login tiene acceso a más de uno (padre/madre con varios hijos en
+  // el club, ver usuario.perfiles). Al cambiar, todo lo demás (ficha,
+  // sesiones, cuotas, estadísticas) se vuelve a cargar solo porque
+  // deportistaId cambia y los efectos de abajo ya dependen de él.
+  const [cambiandoPerfil, setCambiandoPerfil] = useState(false);
+  async function manejarCambioPerfil(otroDeportistaId) {
+    if (otroDeportistaId === deportistaId) return;
+    setCambiandoPerfil(true);
+    try {
+      await cambiarPerfil(otroDeportistaId);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCambiandoPerfil(false);
+    }
+  }
 
   const [deportista, setDeportista] = useState(null);
   const [sesiones, setSesiones] = useState([]);
@@ -244,6 +261,12 @@ export default function DeportistaApp() {
   const nombreCorto = (deportista?.nombreDeportivo || deportista?.nombre || usuario.nombreCompleto || '').trim();
   const iniciales = `${(deportista?.nombre || usuario.nombreCompleto || '?').charAt(0)}${(deportista?.apellidos || '').charAt(0)}`.toUpperCase();
   const deportesTexto = (deportista?.deportes || []).map((d) => d.nombre).join(' · ') || '—';
+  // Si quien ha entrado no es el propio deportista sino su padre o madre
+  // (ver deportista_familiares en 32_accesos_padre_madre.sql), se avisa
+  // en la cabecera para que quede claro con qué acceso se ha entrado - el
+  // resto de la pantalla no cambia, ve exactamente la misma
+  // ficha/calendario/confirmaciones que vería el propio deportista.
+  const parentesco = usuario?.parentesco && usuario.parentesco !== 'titular' ? usuario.parentesco : null;
 
   // ---- calendario del mes (mesOffset 0..2) ----
   function construirMes(offset) {
@@ -608,12 +631,39 @@ export default function DeportistaApp() {
         <div className="da-cabecera-usuario">
           <div className="da-cabecera-usuario-texto">
             <div className="da-cabecera-usuario-nombre">{nombreCorto}</div>
-            <div className="da-cabecera-usuario-deportes">{deportesTexto}</div>
+            <div className="da-cabecera-usuario-deportes">
+              {deportesTexto}{parentesco ? ` · acceso de ${parentesco}` : ''}
+            </div>
           </div>
           <div className="da-avatar-cabecera"><span>{iniciales}</span></div>
           <button type="button" className="da-boton-salir" onClick={cerrarSesion}>Salir</button>
         </div>
       </div>
+
+      {usuario.perfiles && usuario.perfiles.length > 1 && (
+        <div style={{
+          display: 'flex', gap: 8, overflowX: 'auto', padding: '8px 16px',
+          background: 'rgba(0,0,0,0.25)',
+        }}
+        >
+          {usuario.perfiles.map((p) => (
+            <button
+              key={p.deportistaId}
+              type="button"
+              onClick={() => manejarCambioPerfil(p.deportistaId)}
+              disabled={cambiandoPerfil}
+              style={{
+                flex: '0 0 auto', padding: '6px 14px', borderRadius: 999, border: 'none',
+                fontSize: 13, fontWeight: 600, cursor: cambiandoPerfil ? 'default' : 'pointer',
+                background: p.deportistaId === deportistaId ? '#c9a227' : 'rgba(255,255,255,0.15)',
+                color: p.deportistaId === deportistaId ? '#121212' : '#f3efe3',
+              }}
+            >
+              {p.parentesco === 'titular' ? `Tú (${p.nombre})` : p.nombre}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="da-contenido">
         {error && <p className="error">{error}</p>}

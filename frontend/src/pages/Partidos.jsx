@@ -23,7 +23,31 @@ function inicialesRival(nombre) {
     .toUpperCase() || '?';
 }
 
-export default function Partidos() {
+// tipoDePartido: deriva amistoso/competición a partir de la competición
+// enlazada (o su ausencia). Un partido sin competicion_id (amistoso
+// suelto, el camino de siempre) o enlazado a una competición de tipo
+// "amistoso" cuenta como amistoso; cualquier otra (liga/copa/torneo)
+// cuenta como competición.
+function tipoDePartido(p) {
+  return (!p.competicionId || p.competicionTipo === 'amistoso') ? 'amistoso' : 'competicion';
+}
+
+const TEXTOS_FILTRO = {
+  amistoso: {
+    titulo: 'Amistosos',
+    subtitulo: 'Solo los partidos amistosos, de todos los equipos.',
+    miga: 'Competición / Amistosos',
+    vacio: 'Todavía no hay amistosos registrados',
+  },
+  competicion: {
+    titulo: 'Partidos de competición',
+    subtitulo: 'Solo liga, copa y torneo, de todos los equipos.',
+    miga: 'Competición / Partidos de competición',
+    vacio: 'Todavía no hay partidos de competición registrados',
+  },
+};
+
+export default function Partidos({ filtroTipo } = {}) {
   const { tieneRol } = useAuth();
   const puedeGestionar = tieneRol(...GESTION_DEPORTIVA);
 
@@ -124,14 +148,19 @@ export default function Partidos() {
     }
   }
 
+  const textos = filtroTipo ? TEXTOS_FILTRO[filtroTipo] : null;
+  const partidosFiltrados = filtroTipo ? partidos.filter((p) => tipoDePartido(p) === filtroTipo) : partidos;
+
   return (
     <div className="pantalla-partidos">
-      <CabeceraInforme titulo="Informe de partidos" />
-      <div className="barra-migas">Dirección deportiva / Partidos</div>
+      <CabeceraInforme titulo={textos ? `Informe de ${textos.titulo.toLowerCase()}` : 'Informe de partidos'} />
+      <div className="barra-migas">{textos ? textos.miga : 'Competición / Calendario total'}</div>
       <div className="cabecera">
         <div>
-          <h1>Partidos</h1>
-          <p className="subtitulo">Calendario, resultados y directo de todos los equipos de deporte de equipo.</p>
+          <h1>{textos ? textos.titulo : 'Calendario total'}</h1>
+          <p className="subtitulo">
+            {textos ? textos.subtitulo : 'Calendario, resultados y directo de todos los equipos de deporte de equipo.'}
+          </p>
         </div>
         <div className="acciones-fila">
           <BotonInforme titulo="partidos" />
@@ -146,6 +175,11 @@ export default function Partidos() {
           <option value="">Todos los equipos</option>
           {equipos.map((eq) => <option key={eq.id} value={eq.id}>{eq.nombre} — {eq.deporteNombre}</option>)}
         </select>
+        {puedeGestionar && filtroTipo === 'competicion' && (
+          <Link to="/competiciones" className="boton-outline-dorado" style={{ textDecoration: 'none' }}>
+            ⚙️ Gestionar competiciones
+          </Link>
+        )}
         {puedeGestionar && (
           <>
             <button onClick={() => setMostrarFormulario((v) => !v)}>
@@ -193,11 +227,11 @@ export default function Partidos() {
         <p className="cargando">Cargando…</p>
       ) : equipos.length === 0 ? (
         <p className="nota">No tienes equipos de deporte de equipo asignados esta temporada.</p>
-      ) : partidos.length === 0 ? (
-        <p className="nota">Todavía no hay partidos registrados{equipoFiltroId ? ' para este equipo' : ''}.</p>
+      ) : partidosFiltrados.length === 0 ? (
+        <p className="nota">{textos ? textos.vacio : 'Todavía no hay partidos registrados'}{equipoFiltroId ? ' para este equipo' : ''}.</p>
       ) : (
         <div className="tabla-partidos">
-          {partidos.map((p) => (
+          {partidosFiltrados.map((p) => (
             <FilaPartidoLista
               key={p.id}
               partido={p}
@@ -269,6 +303,9 @@ function FilaPartidoLista({ partido: p, puedeGestionar, onGuardarResultado, onGu
         <div className="acciones-fila">
           <Link to={`/partidos/${p.id}/directo`} className="boton-ver-directo">
             ▶ {estado === 'directo' ? 'Ver directo' : estado === 'finalizado' ? 'Resumen' : 'Directo'}
+          </Link>
+          <Link to={`/partidos/${p.id}/informe`} className="boton-outline-dorado" style={{ textDecoration: 'none' }}>
+            📄 Informe
           </Link>
           {puedeGestionar && (
             <button onClick={() => setEditandoCompleto((v) => !v)}>
@@ -348,8 +385,9 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
         <input placeholder="Jornada (opcional)" value={jornada} onChange={(e) => setJornada(e.target.value)} style={{ maxWidth: 120 }} />
       </div>
       <label>
-        Sede (localidad donde se juega — se usa en los carteles de Redes sociales)
-        <input placeholder="Ej: Nuevo Baztán, Campo Real…" value={sede} onChange={(e) => setSede(e.target.value)} />
+        Lugar y dirección (se usa en los carteles de Redes sociales — en los partidos con enlace RFFM se
+        autorrellena con el recinto que da la federación; puedes completarlo con la calle)
+        <input placeholder="Ej: Nuevo Baztán - Campo Municipal, C/ Mayor 1" value={sede} onChange={(e) => setSede(e.target.value)} />
       </label>
       <label>
         Resultado (déjalo en blanco si todavía no se ha jugado)
@@ -450,7 +488,7 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
         </select>
       </div>
       <div className="barra-filtros">
-        <input placeholder="Sede (localidad donde se juega)" value={sede} onChange={(e) => setSede(e.target.value)} style={{ flex: 1 }} />
+        <input placeholder="Lugar y dirección (opcional)" value={sede} onChange={(e) => setSede(e.target.value)} style={{ flex: 1 }} />
       </div>
       <button type="submit" disabled={enviando || !equipoId}>{enviando ? 'Creando…' : 'Crear partido'}</button>
       {error && <p className="error">{error}</p>}

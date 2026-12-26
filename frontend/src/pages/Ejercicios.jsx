@@ -223,12 +223,27 @@ export default function Ejercicios() {
         <div className="tarjetas-dashboard">
           {ejercicios.map((e) => (
             <div key={e.id} className="tarjeta tarjeta-dashboard tarjeta-ejercicio">
-              {e.videoUrl ? (
-                <video className="video-tarjeta-ejercicio" controls preload="metadata" src={urlMedia(e.videoUrl)} />
-              ) : e.imagenUrl && (
+              {e.imagenUrl && (
                 <button className="boton-enlace" style={{ padding: 0, display: 'block' }} onClick={() => setEjercicioAbiertoId(e.id)}>
                   <img src={urlMedia(e.imagenUrl)} alt="" className="miniatura-esquema-ejercicio" />
                 </button>
+              )}
+              {e.videoUrl && (
+                <video className="video-tarjeta-ejercicio" controls preload="metadata" src={urlMedia(e.videoUrl)} />
+              )}
+              {(e.pdfUrl || e.videoUrl || e.imagenUrl) && (
+                <div className="etiquetas-media-ejercicio">
+                  {e.pdfUrl && (
+                    <a
+                      href={urlMedia(e.pdfUrl)} target="_blank" rel="noreferrer"
+                      className="etiqueta-media-ejercicio pdf" onClick={(ev) => ev.stopPropagation()}
+                    >
+                      📄 Ficha PDF
+                    </a>
+                  )}
+                  {e.videoUrl && <span className="etiqueta-media-ejercicio video">🎥 Vídeo</span>}
+                  {e.imagenUrl && <span className="etiqueta-media-ejercicio esquema">📐 Esquema</span>}
+                </div>
               )}
               <div className="acciones-fila" style={{ justifyContent: 'space-between' }}>
                 <button className="boton-enlace titulo-tarjeta-ejercicio" onClick={() => setEjercicioAbiertoId(e.id)}>
@@ -533,23 +548,20 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
         {[d.enfoque, d.especificidad, d.momento, d.modalidad, d.sistema, d.parteSesion].filter(Boolean).join(' · ')}
       </p>
 
-      {ejercicio.videoUrl && (
+      {ejercicio.pdfUrl && (
         <div className="bloque-ficha">
-          <h2>🎥 Vídeo</h2>
-          <video className="video-ejercicio-detalle" controls preload="metadata" src={urlMedia(ejercicio.videoUrl)} />
+          <h2>📄 Ficha del ejercicio</h2>
+          <iframe
+            className="pdf-ficha-ejercicio"
+            src={urlMedia(ejercicio.pdfUrl)}
+            title={`Ficha en PDF de ${ejercicio.titulo}`}
+          />
+          <p className="nota" style={{ marginTop: 6 }}>
+            ¿No se ve bien aquí dentro?{' '}
+            <a href={urlMedia(ejercicio.pdfUrl)} target="_blank" rel="noreferrer">Ábrela en una pestaña nueva</a>.
+          </p>
         </div>
       )}
-
-      {ejercicio.pdfUrl && (
-        <p><a href={urlMedia(ejercicio.pdfUrl)} target="_blank" rel="noreferrer">📄 Ficha en PDF</a></p>
-      )}
-
-      {listaConTitulo('🎯 Objetivos', d.objetivos)}
-      {listaConTitulo('📏 Reglas', d.reglas)}
-      {listaConTitulo('🗣️ Consignas', d.consignas)}
-      {listaConTitulo('🔁 Variantes', d.variantes)}
-      {listaConTitulo('🎒 Material', d.material)}
-      {d.autoria && <p className="nota" style={{ fontSize: 12 }}>{d.autoria}</p>}
 
       <div className="bloque-ficha">
         <h2>📐 Esquema visual</h2>
@@ -566,6 +578,20 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
           />
         </label>
       </div>
+
+      {ejercicio.videoUrl && (
+        <div className="bloque-ficha">
+          <h2>🎥 Vídeo</h2>
+          <video className="video-ejercicio-detalle" controls preload="metadata" src={urlMedia(ejercicio.videoUrl)} />
+        </div>
+      )}
+
+      {listaConTitulo('🎯 Objetivos', d.objetivos)}
+      {listaConTitulo('📏 Reglas', d.reglas)}
+      {listaConTitulo('🗣️ Consignas', d.consignas)}
+      {listaConTitulo('🔁 Variantes', d.variantes)}
+      {listaConTitulo('🎒 Material', d.material)}
+      {d.autoria && <p className="nota" style={{ fontSize: 12 }}>{d.autoria}</p>}
 
       <h2>Vídeos</h2>
       {ejercicio.videos.length === 0 ? (

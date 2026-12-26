@@ -1,8 +1,12 @@
 // Asistencia como página independiente, para que el monitor (y cualquier
 // entrenador/coordinador) pueda entrar directamente a pasar lista sin
-// tener que abrir la gestión completa de un equipo. Reutiliza el mismo
-// componente AsistenciaEquipo que ya funciona dentro de Equipos.jsx — no
-// se reinventa nada, solo se hace alcanzable por su cuenta.
+// tener que abrir la gestión completa de un equipo.
+//
+// Desde la reorganización del menú, esta pantalla se queda SOLO con la
+// cuadrícula mensual (la vista visual de asistencia); crear/cancelar/
+// editar sesiones y pasar lista sesión a sesión vive ahora en su propio
+// apartado, Sesiones.jsx (antes era la pestaña "📋 Lista de sesiones" de
+// aquí mismo).
 //
 // Importante: aquí SÍ dejamos marcar asistencia a entrenador y monitor
 // (no solo a quien gestiona la plantilla), porque son quienes de verdad
@@ -13,7 +17,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { AsistenciaEquipo } from './Equipos';
 import { AsistenciaMensualEquipo } from '../components/AsistenciaMensual';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
 
@@ -28,7 +31,6 @@ export default function Asistencia() {
   const [equipoId, setEquipoId] = useState('');
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
-  const [vista, setVista] = useState('mensual'); // 'mensual' | 'sesiones'
 
   useEffect(() => {
     async function cargar() {
@@ -74,36 +76,16 @@ export default function Asistencia() {
         <p className="nota">No tienes equipos asignados esta temporada.</p>
       ) : (
         <>
-          <div className="barra-filtros" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
+          <div className="barra-filtros" style={{ marginBottom: 16 }}>
             <select value={equipoId} onChange={(e) => setEquipoId(e.target.value)}>
               {equipos.map((eq) => (
                 <option key={eq.id} value={eq.id}>{eq.nombre} · {eq.deporteNombre}</option>
               ))}
             </select>
-            <div className="seg-vista">
-              <button
-                type="button"
-                className={vista === 'mensual' ? 'on' : ''}
-                onClick={() => setVista('mensual')}
-              >
-                📅 Vista mensual
-              </button>
-              <button
-                type="button"
-                className={vista === 'sesiones' ? 'on' : ''}
-                onClick={() => setVista('sesiones')}
-              >
-                📋 Lista de sesiones
-              </button>
-            </div>
           </div>
           {equipoId && (
             <div className="bloque-ficha">
-              {vista === 'mensual' ? (
-                <AsistenciaMensualEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
-              ) : (
-                <AsistenciaEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
-              )}
+              <AsistenciaMensualEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
             </div>
           )}
         </>
