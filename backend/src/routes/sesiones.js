@@ -25,7 +25,39 @@ function filaASesion(fila) {
     esRecuperacion: fila.es_recuperacion,
     soloDeportistaId: fila.solo_deportista_id,
     recuperaSesionId: fila.recupera_sesion_id,
+    objetivos: fila.objetivos,
+    materiales: fila.materiales,
+    observaciones: fila.observaciones,
   };
+}
+
+// Tarea de una sesión = una fila de sesion_ejercicios, con los datos del
+// ejercicio ya unidos (título, descripción, esquema visual) para pintar
+// la tarjeta de la tarea sin otra petición aparte.
+function filaATarea(fila) {
+  return {
+    ejercicioId: fila.ejercicio_id,
+    orden: fila.orden,
+    duracionMin: fila.duracion_min,
+    notas: fila.notas,
+    titulo: fila.titulo,
+    descripcion: fila.descripcion,
+    imagenUrl: fila.imagen_url,
+    pdfUrl: fila.pdf_url,
+    videoUrl: fila.video_url,
+    naturaleza: fila.naturaleza,
+    tipologia: fila.tipologia,
+    detalle: fila.detalle,
+  };
+}
+
+// El lunes de la semana a la que pertenece una fecha (AAAA-MM-DD) —
+// misma noción de "semana" en todo el calendario de planificación.
+function lunesDeLaSemana(fechaISO) {
+  const f = new Date(fechaISO + 'T00:00:00Z');
+  const diaSemana = (f.getUTCDay() + 6) % 7; // 0 = lunes
+  f.setUTCDate(f.getUTCDate() - diaSemana);
+  return f.toISOString().slice(0, 10);
 }
 
 function filaAAsistencia(fila) {
@@ -496,16 +528,19 @@ router.put('/:id', autenticar, async (req, res) => {
     if (!(await puedeGestionarEquipo(req, actual[0].equipo_id))) {
       return res.status(403).json({ error: 'No tienes permiso para esto' });
     }
-    const { fecha, horaInicio, titulo, cancelada, motivoCancelacion } = req.body;
+    const { fecha, horaInicio, titulo, cancelada, motivoCancelacion, objetivos, materiales, observaciones } = req.body;
     const { rows } = await pool.query(
       `UPDATE sesiones SET
          fecha = COALESCE($1, fecha),
          hora_inicio = COALESCE($2, hora_inicio),
          titulo = COALESCE($3, titulo),
          cancelada = COALESCE($4, cancelada),
-         motivo_cancelacion = COALESCE($5, motivo_cancelacion)
-       WHERE id = $6 RETURNING id`,
-      [fecha, horaInicio, titulo, cancelada, motivoCancelacion, req.params.id]
+         motivo_cancelacion = COALESCE($5, motivo_cancelacion),
+         objetivos = COALESCE($6, objetivos),
+         materiales = COALESCE($7, materiales),
+         observaciones = COALESCE($8, observaciones)
+       WHERE id = $9 RETURNING id`,
+      [fecha, horaInicio, titulo, cancelada, motivoCancelacion, objetivos, materiales, observaciones, req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Sesión no encontrada' });
     res.json({ ok: true });
@@ -718,6 +753,113 @@ router.put('/:id/asistencia/:deportistaId', autenticar, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al registrar la asistencia' });
+  }
+});
+
+// =====================================================================
+// Diseño de sesión: datos generales (objetivos/materiales/observaciones,
+// ya en filaASesion/PUT de arriba) + tareas (ejercicios del banco con
+// sus minutos, ver sesion_ejercicios) + el concepto de planificación
+// (mes y semana) que le toca a esa sesión por equipo y fecha — se
+// calcula solo, no se guarda enlace aparte (ver 40_planificacion_calendario_sesiones.sql).
+// =====================================================================
+
+// GET /api/sesiones/:id - sesión suelta, con sus datos generales, el
+// contenido de mes/semana de planificación que le corresponde y el
+// nombre del equipo (para la cabecera del Diseño de sesión).
+router.get('/:id', autenticar, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT s.*, e.nombre AS equipo_nombre
+       FROM sesiones s JOIN equipos e ON e.id = s.equipo_id
+       WHERE s.id = $1`,
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Sesión no encontrada' });
+    const fila = rows[0];
+    if (!(await puedeVerEquipo(req, fila.equipo_id))) {
+      return res.status(403).json({ error: 'No tienes permiso para esto' });
+    }
+    const fecha = fila.fecha.toISOString ? fila.fecha.toISOString().slice(0, 10) : String(fila.fecha).slice(0, 10);
+    const [{ rows: mensual }, { rows: semanal }] = await Promise.all([
+      pool.query(
+        'SELECT contenido FROM planificaciones_mensuales WHERE equipo_id = $1 AND anio = $2 AND mes = $3',
+        [fila.equipo_id, Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7))]
+      ),
+      pool.query(
+        'SELECT contenido FROM planificaciones_semanales WHERE equipo_id = $1 AND semana_inicio = $2',
+        [fila.equipo_id, lunesDeLaSemana(fecha)]
+      ),
+    ]);
+    res.json({
+      ...filaASesion(fila),
+      equipoNombre: fila.equipo_nombre,
+      conceptoMes: mensual[0]?.contenido || '',
+      conceptoSemana: semanal[0]?.contenido || '',
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al consultar la sesión' });
+  }
+});
+
+// GET /api/sesiones/:id/tareas - las tareas (ejercicios + minutos) de
+// una sesión, en orden.
+router.get('/:id/tareas', autenticar, async (req, res) => {
+  try {
+    const { rows: sesion } = await pool.query('SELECT equipo_id FROM sesiones WHERE id = $1', [req.params.id]);
+    if (!sesion[0]) return res.status(404).json({ error: 'Sesión no encontrada' });
+    if (!(await puedeVerEquipo(req, sesion[0].equipo_id))) {
+      return res.status(403).json({ error: 'No tienes permiso para esto' });
+    }
+    const { rows } = await pool.query(
+      `SELECT se.*, ej.titulo, ej.descripcion, ej.imagen_url, ej.pdf_url, ej.video_url, ej.naturaleza, ej.tipologia, ej.detalle
+       FROM sesion_ejercicios se JOIN ejercicios ej ON ej.id = se.ejercicio_id
+       WHERE se.sesion_id = $1
+       ORDER BY se.orden`,
+      [req.params.id]
+    );
+    res.json(rows.map(filaATarea));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al consultar las tareas de la sesión' });
+  }
+});
+
+// PUT /api/sesiones/:id/tareas - sustituye la lista entera de tareas (así
+// se guarda de golpe tras añadir/quitar/reordenar en el Diseño de sesión).
+// body: { tareas: [{ ejercicioId, duracionMin, notas }, ...] } (el orden
+// en la lista ES el orden de la sesión).
+router.put('/:id/tareas', autenticar, async (req, res) => {
+  const { tareas } = req.body;
+  if (!Array.isArray(tareas)) return res.status(400).json({ error: 'tareas debe ser una lista' });
+  const { rows: sesion } = await pool.query('SELECT equipo_id FROM sesiones WHERE id = $1', [req.params.id]);
+  if (!sesion[0]) return res.status(404).json({ error: 'Sesión no encontrada' });
+  if (!(await puedeGestionarEquipo(req, sesion[0].equipo_id))) {
+    return res.status(403).json({ error: 'No tienes permiso para esto' });
+  }
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM sesion_ejercicios WHERE sesion_id = $1', [req.params.id]);
+    let orden = 0;
+    for (const t of tareas) {
+      if (!t.ejercicioId) continue;
+      orden += 1;
+      await cliente.query(
+        `INSERT INTO sesion_ejercicios (sesion_id, ejercicio_id, orden, duracion_min, notas)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [req.params.id, t.ejercicioId, orden, t.duracionMin || null, t.notas || null]
+      );
+    }
+    await cliente.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await cliente.query('ROLLBACK');
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar las tareas de la sesión' });
+  } finally {
+    cliente.release();
   }
 });
 
