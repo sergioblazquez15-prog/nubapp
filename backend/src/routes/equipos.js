@@ -50,6 +50,20 @@ async function usuarioEsPersonalDelEquipo(usuarioId, equipoId) {
   return rows.length > 0;
 }
 
+// Fragmento SQL reutilizable: las notas del informe de jugador (fortalezas /
+// áreas de mejora / observaciones) no son una columna que se sobrescribe,
+// sino un historial que se va sumando (ver informe_jugador_notas en
+// database/37_informe_jugador.sql) - cada entrada trae su propio autor y
+// fecha. Se traen como un array JSON, más recientes primero, junto al
+// resto de la ficha técnica en una sola consulta.
+function SUBCONSULTA_NOTAS(tipo, alias) {
+  return `COALESCE((
+    SELECT json_agg(jsonb_build_object('texto', n.texto, 'autor', n.autor, 'creadoEn', n.creado_en) ORDER BY n.creado_en DESC)
+    FROM informe_jugador_notas n
+    WHERE n.ficha_tecnica_id = ft.id AND n.tipo = '${tipo}'
+  ), '[]') AS "${alias}"`;
+}
+
 // GET /api/equipos?temporadaId=&deporteId=&estado=activo|inactivo|todos
 router.get('/', autenticar, async (req, res) => {
   const { roles, id: usuarioId } = req.usuario;
@@ -123,8 +137,11 @@ router.get('/:id', autenticar, async (req, res) => {
     );
 
     const { rows: deportistas } = await pool.query(
-      `SELECT det.id AS "detId", det.dorsal, d.id, d.nombre, d.apellidos, d.numero_socio AS "numeroSocio",
+      `SELECT det.id AS "detId", det.dorsal, d.id, d.nombre, d.apellidos,
+         d.nombre_deportivo AS "nombreDeportivo", d.numero_socio AS "numeroSocio",
          d.lesionado, d.inactivo, d.foto_url AS "fotoUrl",
+         d.fecha_nacimiento AS "fechaNacimiento", d.altura_cm AS "alturaCm", d.peso_kg AS "pesoKg",
+         d.nacionalidad,
          ft.id AS "fichaTecnicaId", ft.lateralidad, ft.genero,
          ft.posicion_principal AS "posicionPrincipal",
          ft.posicion_secundaria AS "posicionSecundaria",
@@ -132,7 +149,12 @@ router.get('/:id', autenticar, async (req, res) => {
          ft.valoracion_tactica AS "valoracionTactica",
          ft.valoracion_fisica AS "valoracionFisica",
          ft.valoracion_psicologica AS "valoracionPsicologica",
-         ft.valoracion_personalidad AS "valoracionPersonalidad"
+         ft.valoracion_personalidad AS "valoracionPersonalidad",
+         ft.nota_global AS "notaGlobal", ft.elaborado_por AS "elaboradoPor",
+         ft.actualizado_en AS "fichaActualizadaEn",
+         ${SUBCONSULTA_NOTAS('fortaleza', 'fortalezas')},
+         ${SUBCONSULTA_NOTAS('mejora', 'areasMejora')},
+         ${SUBCONSULTA_NOTAS('observacion', 'observaciones')}
        FROM deportista_equipo_temporada det
        JOIN deportistas d ON d.id = det.deportista_id
        LEFT JOIN fichas_tecnicas ft ON ft.deportista_equipo_temp_id = det.id
@@ -341,7 +363,7 @@ const POSICIONES_POR_DEPORTE = {
 };
 
 router.put('/:id/deportistas/:deportistaId/ficha-tecnica', autenticar, async (req, res) => {
-  const { roles, id: usuarioId } = req.usuario;
+  const { roles, id: usuarioId, nombre_completo: nombreCompleto } = req.usuario;
   const {
     lateralidad,
     genero,
@@ -352,15 +374,24 @@ router.put('/:id/deportistas/:deportistaId/ficha-tecnica', autenticar, async (re
     valoracionFisica,
     valoracionPsicologica,
     valoracionPersonalidad,
+    notaGlobal,
+    // Estas tres NO reemplazan nada: cada una, si viene rellena, se
+    // guarda como una entrada NUEVA del historial de notas (ver
+    // informe_jugador_notas) - las que ya hubiera de antes (las haya
+    // escrito quien las haya escrito) se quedan tal cual.
+    nuevaFortaleza,
+    nuevaAreaMejora,
+    nuevaObservacion,
   } = req.body;
 
+  const cliente = await pool.connect();
   try {
     if (!roles.some((r) => ACCESO_TOTAL_LECTURA.includes(r))) {
       const autorizado = await usuarioEsPersonalDelEquipo(usuarioId, req.params.id);
       if (!autorizado) return res.status(403).json({ error: 'No tienes permiso para esto' });
     }
 
-    const { rows: det } = await pool.query(
+    const { rows: det } = await cliente.query(
       `SELECT det.id, dep.nombre AS deporte_nombre
        FROM deportista_equipo_temporada det
        JOIN equipos e ON e.id = det.equipo_id
@@ -380,11 +411,14 @@ router.put('/:id/deportistas/:deportistaId/ficha-tecnica', autenticar, async (re
       }
     }
 
-    const { rows } = await pool.query(
+    await cliente.query('BEGIN');
+
+    const { rows } = await cliente.query(
       `INSERT INTO fichas_tecnicas
          (deportista_equipo_temp_id, lateralidad, genero, posicion_principal, posicion_secundaria,
-          valoracion_tecnica, valoracion_tactica, valoracion_fisica, valoracion_psicologica, valoracion_personalidad)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          valoracion_tecnica, valoracion_tactica, valoracion_fisica, valoracion_psicologica, valoracion_personalidad,
+          nota_global, elaborado_por)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        ON CONFLICT (deportista_equipo_temp_id) DO UPDATE SET
          lateralidad = EXCLUDED.lateralidad,
          genero = EXCLUDED.genero,
@@ -395,6 +429,8 @@ router.put('/:id/deportistas/:deportistaId/ficha-tecnica', autenticar, async (re
          valoracion_fisica = EXCLUDED.valoracion_fisica,
          valoracion_psicologica = EXCLUDED.valoracion_psicologica,
          valoracion_personalidad = EXCLUDED.valoracion_personalidad,
+         nota_global = EXCLUDED.nota_global,
+         elaborado_por = EXCLUDED.elaborado_por,
          actualizado_en = now()
        RETURNING id`,
       [
@@ -408,12 +444,34 @@ router.put('/:id/deportistas/:deportistaId/ficha-tecnica', autenticar, async (re
         valoracionFisica ?? null,
         valoracionPsicologica ?? null,
         valoracionPersonalidad ?? null,
+        notaGlobal ?? null,
+        nombreCompleto || null,
       ]
     );
-    res.json({ id: rows[0].id, ok: true });
+    const fichaTecnicaId = rows[0].id;
+
+    const notasNuevas = [
+      ['fortaleza', nuevaFortaleza],
+      ['mejora', nuevaAreaMejora],
+      ['observacion', nuevaObservacion],
+    ].filter(([, texto]) => texto && texto.trim());
+
+    for (const [tipo, texto] of notasNuevas) {
+      await cliente.query(
+        `INSERT INTO informe_jugador_notas (ficha_tecnica_id, tipo, texto, autor)
+         VALUES ($1, $2, $3, $4)`,
+        [fichaTecnicaId, tipo, texto.trim(), nombreCompleto || null]
+      );
+    }
+
+    await cliente.query('COMMIT');
+    res.json({ id: fichaTecnicaId, ok: true });
   } catch (err) {
+    await cliente.query('ROLLBACK').catch(() => {});
     console.error(err);
     res.status(500).json({ error: 'Error al guardar la ficha técnica' });
+  } finally {
+    cliente.release();
   }
 });
 

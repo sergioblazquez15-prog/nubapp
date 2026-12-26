@@ -6,9 +6,10 @@ import { Fragment, useEffect, useState } from 'react';
 import { api, urlMedia } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { colorEtiqueta } from '../utils/colorEtiqueta';
-import { POSICIONES_FUTBOL, POSICIONES_BALONCESTO, nombrePosicion, EsquemaPosiciones } from '../components/EsquemaPosiciones';
+import { nombrePosicion } from '../components/EsquemaPosiciones';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
 import ImportarPlantillaExcel from '../components/ImportarPlantillaExcel';
+import { TarjetaInformeJugador, FormularioInformeJugador } from '../components/FichaInformeJugador';
 
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
 const ROLES_PERSONAL = ['entrenador', 'coordinador', 'monitor'];
@@ -616,6 +617,8 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
   const [usuariosDisponibles, setUsuariosDisponibles] = useState(null); // null = no consultado / sin permiso
   const [deportistasDisponibles, setDeportistasDisponibles] = useState([]);
   const [editandoEquipo, setEditandoEquipo] = useState(false);
+  const [verInformes, setVerInformes] = useState(false);
+  const [jugadorImprimiendoId, setJugadorImprimiendoId] = useState(null);
 
   async function cargarEquipo() {
     setCargando(true);
@@ -692,6 +695,63 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
   const esPersonalEquipo = equipo.personal.some((p) => p.usuarioId === usuario?.id);
   const puedeGestionarHorario = puedeGestionar || esPersonalEquipo;
 
+  if (verInformes) {
+    return (
+      <div className="pantalla-informes-plantilla">
+        <button className="boton-enlace" onClick={() => setVerInformes(false)}>
+          ‹ Volver a la plantilla
+        </button>
+        <CabeceraInforme titulo="Informes de jugador" subtitulo={`${equipo.nombre} · ${equipo.temporadaNombre}`} />
+        <div className="acciones-fila" style={{ margin: '12px 0' }}>
+          <BotonInforme titulo={`informes ${equipo.nombre}`} />
+        </div>
+        {equipo.deportistas.length === 0 ? (
+          <p className="nota">Todavía no hay deportistas fichados por este equipo esta temporada.</p>
+        ) : (
+          <div className="infj-lista">
+            {equipo.deportistas.map((d) => (
+              <TarjetaInformeJugador
+                key={d.id}
+                {...d}
+                equipoNombre={equipo.nombre}
+                categoria={equipo.categoria}
+                deporteNombre={equipo.deporteNombre}
+                actualizadoEn={d.fichaActualizadaEn}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (jugadorImprimiendoId) {
+    const d = equipo.deportistas.find((x) => x.id === jugadorImprimiendoId);
+    return (
+      <div className="pantalla-informe-individual">
+        <button className="boton-enlace" onClick={() => setJugadorImprimiendoId(null)}>
+          ‹ Volver a la plantilla
+        </button>
+        <CabeceraInforme
+          titulo="Informe de jugador"
+          subtitulo={d ? `${d.nombre} ${d.apellidos} · ${equipo.nombre}` : equipo.nombre}
+        />
+        <div className="acciones-fila" style={{ margin: '12px 0' }}>
+          <BotonInforme titulo={`informe ${d ? `${d.nombre} ${d.apellidos}` : ''}`} />
+        </div>
+        {d && (
+          <TarjetaInformeJugador
+            {...d}
+            equipoNombre={equipo.nombre}
+            categoria={equipo.categoria}
+            deporteNombre={equipo.deporteNombre}
+            actualizadoEn={d.fichaActualizadaEn}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="pantalla-equipo-detalle">
       <button className="boton-enlace" onClick={onVolver}>
@@ -716,6 +776,7 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
               {editandoEquipo ? 'Cancelar' : '✎ Editar equipo'}
             </button>
           )}
+          <button onClick={() => setVerInformes(true)}>📝 Ver fichas de informe</button>
           <BotonInforme titulo={`plantilla ${equipo.nombre}`} />
         </div>
       </div>
@@ -776,10 +837,13 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
                     key={d.id}
                     jugador={d}
                     deporteNombre={equipo.deporteNombre}
+                    equipoNombre={equipo.nombre}
+                    categoria={equipo.categoria}
                     puedeGestionar={puedeGestionar}
                     onGuardarDorsal={(dorsal) => guardarDorsal(d.id, dorsal)}
                     onGuardarFicha={(datos) => guardarFichaTecnica(d.id, datos)}
                     onSubirFoto={(archivo) => subirFotoDeportista(d.id, archivo)}
+                    onImprimir={() => setJugadorImprimiendoId(d.id)}
                     onQuitar={() => quitarDeportista(d.id)}
                   />
                 ))}
@@ -1322,7 +1386,7 @@ function FormularioFichar({ candidatos, onFichar }) {
   );
 }
 
-function FilaJugador({ jugador: d, deporteNombre, puedeGestionar, onGuardarDorsal, onGuardarFicha, onSubirFoto, onQuitar }) {
+function FilaJugador({ jugador: d, deporteNombre, equipoNombre, categoria, puedeGestionar, onGuardarDorsal, onGuardarFicha, onSubirFoto, onImprimir, onQuitar }) {
   const [dorsal, setDorsal] = useState(d.dorsal ?? '');
   const [editandoFicha, setEditandoFicha] = useState(false);
 
@@ -1361,7 +1425,8 @@ function FilaJugador({ jugador: d, deporteNombre, puedeGestionar, onGuardarDorsa
           {resumenFicha(d, deporteNombre)}{' '}
           <button className="boton-enlace" onClick={() => setEditandoFicha((v) => !v)}>
             {editandoFicha ? 'cerrar' : 'editar ficha'}
-          </button>
+          </button>{' '}
+          <button className="boton-enlace" onClick={onImprimir}>🖨️ imprimir</button>
         </td>
         {puedeGestionar && (
           <td className="acciones-fila">
@@ -1372,9 +1437,11 @@ function FilaJugador({ jugador: d, deporteNombre, puedeGestionar, onGuardarDorsa
       {editandoFicha && (
         <tr>
           <td colSpan={puedeGestionar ? 5 : 4}>
-            <FormularioFichaTecnica
+            <FormularioInformeJugador
               jugador={d}
               deporteNombre={deporteNombre}
+              equipoNombre={equipoNombre}
+              categoria={categoria}
               onGuardar={async (datos) => {
                 await onGuardarFicha(datos);
                 setEditandoFicha(false);
@@ -1409,160 +1476,6 @@ function resumenFicha(d, deporteNombre) {
       )}
       {media !== null && <span className="etiqueta-suave">media {media.toFixed(1)}</span>}
     </>
-  );
-}
-
-const CAMPOS_VALORACION = [
-  ['valoracionTecnica', 'Técnica'],
-  ['valoracionTactica', 'Táctica'],
-  ['valoracionFisica', 'Física'],
-  ['valoracionPsicologica', 'Psicológica'],
-  ['valoracionPersonalidad', 'Personalidad'],
-];
-
-function FormularioFichaTecnica({ jugador, deporteNombre, onGuardar, onSubirFoto }) {
-  const [datos, setDatos] = useState({
-    lateralidad: jugador.lateralidad || '',
-    genero: jugador.genero || '',
-    posicionPrincipal: jugador.posicionPrincipal || '',
-    posicionSecundaria: jugador.posicionSecundaria || '',
-    valoracionTecnica: jugador.valoracionTecnica ?? '',
-    valoracionTactica: jugador.valoracionTactica ?? '',
-    valoracionFisica: jugador.valoracionFisica ?? '',
-    valoracionPsicologica: jugador.valoracionPsicologica ?? '',
-    valoracionPersonalidad: jugador.valoracionPersonalidad ?? '',
-  });
-  const [enviando, setEnviando] = useState(false);
-  const [subiendoFoto, setSubiendoFoto] = useState(false);
-  const [errorFoto, setErrorFoto] = useState('');
-
-  const catalogoPosiciones = deporteNombre === 'Baloncesto' ? POSICIONES_BALONCESTO
-    : deporteNombre === 'Futbol' ? POSICIONES_FUTBOL
-    : null;
-
-  function actualizarCampo(campo, valor) {
-    setDatos((actuales) => ({ ...actuales, [campo]: valor }));
-  }
-
-  // Clic en el esquema: la primera posición marcada es la principal, la
-  // segunda la secundaria. Volver a hacer clic en una ya marcada la quita
-  // (y si quitas la principal, la secundaria pasa a serlo).
-  function alClicPosicion(id) {
-    setDatos((actuales) => {
-      if (actuales.posicionPrincipal === id) {
-        return { ...actuales, posicionPrincipal: actuales.posicionSecundaria, posicionSecundaria: '' };
-      }
-      if (actuales.posicionSecundaria === id) {
-        return { ...actuales, posicionSecundaria: '' };
-      }
-      if (!actuales.posicionPrincipal) {
-        return { ...actuales, posicionPrincipal: id };
-      }
-      return { ...actuales, posicionSecundaria: id };
-    });
-  }
-
-  async function manejarSubidaFoto(evento) {
-    const archivo = evento.target.files?.[0];
-    evento.target.value = '';
-    if (!archivo || !onSubirFoto) return;
-    setErrorFoto('');
-    setSubiendoFoto(true);
-    try {
-      await onSubirFoto(archivo);
-    } catch (err) {
-      setErrorFoto(err.message);
-    } finally {
-      setSubiendoFoto(false);
-    }
-  }
-
-  async function manejarEnvio(evento) {
-    evento.preventDefault();
-    setEnviando(true);
-    try {
-      await onGuardar({
-        lateralidad: datos.lateralidad || undefined,
-        genero: datos.genero || undefined,
-        posicionPrincipal: datos.posicionPrincipal || undefined,
-        posicionSecundaria: datos.posicionSecundaria || undefined,
-        valoracionTecnica: datos.valoracionTecnica === '' ? undefined : Number(datos.valoracionTecnica),
-        valoracionTactica: datos.valoracionTactica === '' ? undefined : Number(datos.valoracionTactica),
-        valoracionFisica: datos.valoracionFisica === '' ? undefined : Number(datos.valoracionFisica),
-        valoracionPsicologica: datos.valoracionPsicologica === '' ? undefined : Number(datos.valoracionPsicologica),
-        valoracionPersonalidad: datos.valoracionPersonalidad === '' ? undefined : Number(datos.valoracionPersonalidad),
-      });
-    } finally {
-      setEnviando(false);
-    }
-  }
-
-  return (
-    <form className="tarjeta ficha-tecnica-form" onSubmit={manejarEnvio}>
-      <div className="ficha-tecnica-cabecera">
-        <div className="foto-subida">
-          {jugador.fotoUrl ? (
-            <img className="foto-jugador foto-jugador-grande" src={urlMedia(jugador.fotoUrl)} alt="" />
-          ) : (
-            <span className="foto-jugador foto-jugador-grande foto-jugador-vacia" aria-hidden="true">
-              {jugador.nombre?.[0]}
-            </span>
-          )}
-          <label className="boton-enlace foto-subida-boton">
-            {subiendoFoto ? 'Subiendo…' : 'Cambiar foto'}
-            <input type="file" accept="image/*" onChange={manejarSubidaFoto} disabled={subiendoFoto} hidden />
-          </label>
-          {errorFoto && <p className="error">{errorFoto}</p>}
-        </div>
-
-        {catalogoPosiciones && (
-          <div className="esquema-posiciones-envoltorio">
-            <EsquemaPosiciones
-              posiciones={catalogoPosiciones}
-              tipoCancha={deporteNombre === 'Baloncesto' ? 'baloncesto' : 'futbol'}
-              posicionPrincipal={datos.posicionPrincipal}
-              posicionSecundaria={datos.posicionSecundaria}
-              onClicPosicion={alClicPosicion}
-            />
-            <p className="nota">
-              {datos.posicionPrincipal
-                ? <>Principal: <strong>{nombrePosicion(deporteNombre, datos.posicionPrincipal)}</strong></>
-                : 'Toca una posición para marcarla como principal'}
-              {datos.posicionSecundaria && <> · Secundaria: <strong>{nombrePosicion(deporteNombre, datos.posicionSecundaria)}</strong></>}
-            </p>
-          </div>
-        )}
-      </div>
-
-      <label>
-        Lateralidad
-        <select value={datos.lateralidad} onChange={(e) => actualizarCampo('lateralidad', e.target.value)}>
-          <option value="">Sin indicar</option>
-          <option value="derecho">Derecho</option>
-          <option value="zurdo">Zurdo</option>
-          <option value="ambidiestro">Ambidiestro</option>
-          <option value="desconocido">Desconocido</option>
-        </select>
-      </label>
-      <div className="valoraciones-grid">
-        {CAMPOS_VALORACION.map(([campo, etiqueta]) => (
-          <label key={campo}>
-            {etiqueta} (0-10)
-            <input
-              type="number"
-              min="0"
-              max="10"
-              step="0.5"
-              value={datos[campo]}
-              onChange={(e) => actualizarCampo(campo, e.target.value)}
-            />
-          </label>
-        ))}
-      </div>
-      <button type="submit" disabled={enviando}>
-        {enviando ? 'Guardando…' : 'Guardar ficha técnica'}
-      </button>
-    </form>
   );
 }
 

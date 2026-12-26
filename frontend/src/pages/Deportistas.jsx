@@ -12,8 +12,8 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { BarraCuotaMini } from '../components/BarraCuota';
 import { colorEtiqueta, iniciales } from '../utils/colorEtiqueta';
-import { EsquemaPosiciones, catalogoPosicionesPara, nombrePosicion } from '../components/EsquemaPosiciones';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
+import { TarjetaInformeJugador, FormularioInformeJugador } from '../components/FichaInformeJugador';
 import { CalendarioDeportista } from '../components/CalendarioDeportista';
 import ImportarPlantillaExcel from '../components/ImportarPlantillaExcel';
 
@@ -409,11 +409,41 @@ function FormularioDeportista({ deportesDisponibles, onCreado }) {
   );
 }
 
-// ---------- acceso propio del deportista a "Mi app" (solo administrador) ----------
+// ---------- accesos a "Mi app" (hasta 3 por deportista: propio, padre, madre) ----------
 // (el formulario de importación de plantillas por Excel vive ahora en
 // components/ImportarPlantillaExcel.jsx, compartido con Equipos y Usuarios)
+//
+// Un deportista puede tener hasta 3 accesos independientes a "Mi app":
+// el suyo propio, el de su padre y el de su madre - pensado para cuando
+// el jugador/a todavía no tiene móvil propio y quien confirma la
+// asistencia a entrenamientos/partidos es uno de los padres. Los tres ven
+// y gestionan exactamente lo mismo dentro de "Mi app". Si el padre/madre
+// YA tiene acceso por otro hermano suyo en el club, basta con escribir el
+// MISMO email (sin contraseña) para vincular esa misma cuenta en vez de
+// crear otra - así entra una sola vez y ve a todos sus hijos. Cada ranura
+// se crea/revoca por separado (backend: POST|DELETE
+// /deportistas/:id/acceso con parentesco=titular|padre|madre).
 
-function AccesoApp({ deportista, onCambio }) {
+const RANURAS_ACCESO = [
+  { parentesco: 'titular', etiqueta: 'Acceso propio del deportista', placeholderEmail: 'Email del deportista', permiteReutilizar: false },
+  { parentesco: 'padre', etiqueta: 'Acceso del padre', placeholderEmail: 'Email del padre', permiteReutilizar: true },
+  { parentesco: 'madre', etiqueta: 'Acceso de la madre', placeholderEmail: 'Email de la madre', permiteReutilizar: true },
+];
+
+// El acceso "titular" vive directo en deportista.usuarioId (sin email
+// aparte); los de padre/madre vienen en deportista.familiares (ver
+// backend/routes/deportistas.js filaADeportista), con su email, porque
+// esa cuenta puede estar compartida con un hermano y conviene verlo.
+function accesoDeRanura(deportista, parentesco) {
+  if (parentesco === 'titular') {
+    return deportista.usuarioId ? { usuarioId: deportista.usuarioId, email: null } : null;
+  }
+  const familiar = (deportista.familiares || []).find((f) => f.parentesco === parentesco);
+  return familiar ? { usuarioId: familiar.usuarioId, email: familiar.email } : null;
+}
+
+function AccesoSlot({ deportista, ranura, onCambio }) {
+  const acceso = accesoDeRanura(deportista, ranura.parentesco);
   const [mostrarForm, setMostrarForm] = useState(false);
   const [mostrarReset, setMostrarReset] = useState(false);
   const [email, setEmail] = useState('');
@@ -429,8 +459,10 @@ function AccesoApp({ deportista, onCambio }) {
     setMensaje('');
     setEnviando(true);
     try {
-      await api.post(`/deportistas/${deportista.id}/acceso`, { email, password });
-      setMensaje(`Acceso creado: ${email}. Comunícaselo al deportista junto con la contraseña.`);
+      const resultado = await api.post(`/deportistas/${deportista.id}/acceso`, { email, password: password || undefined, parentesco: ranura.parentesco });
+      setMensaje(resultado.vinculoExistente
+        ? `Vinculado el acceso ya existente de ${email} (lo usa también para otro hermano).`
+        : `Acceso creado: ${email}. Comunícalo junto con la contraseña.`);
       setEmail('');
       setPassword('');
       setMostrarForm(false);
@@ -448,8 +480,8 @@ function AccesoApp({ deportista, onCambio }) {
     setMensaje('');
     setEnviando(true);
     try {
-      await api.put(`/usuarios/${deportista.usuarioId}/password`, { password: nuevaPassword });
-      setMensaje('Contraseña actualizada. Comunícasela al deportista.');
+      await api.put(`/usuarios/${acceso.usuarioId}/password`, { password: nuevaPassword });
+      setMensaje('Contraseña actualizada. Comunícasela.');
       setNuevaPassword('');
       setMostrarReset(false);
     } catch (err) {
@@ -460,11 +492,14 @@ function AccesoApp({ deportista, onCambio }) {
   }
 
   async function revocarAcceso() {
-    if (!confirm('¿Quitar el acceso propio a este deportista? Se puede volver a dar de alta más adelante.')) return;
+    const avisoHermanos = ranura.permiteReutilizar
+      ? ' Si esta cuenta también se usa para un hermano, ese otro acceso no se toca.'
+      : '';
+    if (!confirm(`¿Quitar ${ranura.etiqueta.toLowerCase()}?${avisoHermanos} Se puede volver a dar de alta más adelante.`)) return;
     setError('');
     setMensaje('');
     try {
-      await api.delete(`/deportistas/${deportista.id}/acceso`);
+      await api.delete(`/deportistas/${deportista.id}/acceso?parentesco=${ranura.parentesco}`);
       setMensaje('Acceso revocado.');
       onCambio();
     } catch (err) {
@@ -472,63 +507,82 @@ function AccesoApp({ deportista, onCambio }) {
     }
   }
 
-  if (deportista.usuarioId) {
-    return (
-      <div>
-        <p className="nota">Este deportista ya tiene acceso propio a "Mi app" (entra con su email y contraseña).</p>
-        {mensaje && <p className="nota" style={{ color: '#1a7a3a' }}>{mensaje}</p>}
-        {error && <p className="error">{error}</p>}
-        {!mostrarReset ? (
-          <div className="acciones-fila">
-            <button type="button" className="boton-lesion" onClick={() => setMostrarReset(true)}>Cambiar contraseña</button>
-            <button type="button" className="boton-lesion" onClick={revocarAcceso}>Quitar acceso</button>
-          </div>
-        ) : (
-          <form onSubmit={resetearPassword} className="acciones-fila" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <input
-              type="password"
-              placeholder="Nueva contraseña (mín. 8 caracteres)"
-              value={nuevaPassword}
-              onChange={(e) => setNuevaPassword(e.target.value)}
-              required
-              minLength={8}
-            />
-            <button type="submit" className="boton-ancho" disabled={enviando}>Guardar</button>
-            <button type="button" className="boton-lesion" onClick={() => setMostrarReset(false)}>Cancelar</button>
-          </form>
-        )}
-      </div>
-    );
-  }
+  return (
+    <div style={{ padding: '10px 0', borderBottom: '1px solid var(--color-borde, #e2ddd0)' }}>
+      <strong>{ranura.etiqueta}</strong>
+      {acceso ? (
+        <div style={{ marginTop: 6 }}>
+          <p className="nota">
+            Ya tiene acceso{acceso.email ? ` (${acceso.email})` : ''} — entra con su email y contraseña.
+          </p>
+          {mensaje && <p className="nota" style={{ color: '#1a7a3a' }}>{mensaje}</p>}
+          {error && <p className="error">{error}</p>}
+          {!mostrarReset ? (
+            <div className="acciones-fila">
+              <button type="button" className="boton-lesion" onClick={() => setMostrarReset(true)}>Cambiar contraseña</button>
+              <button type="button" className="boton-lesion" onClick={revocarAcceso}>Quitar acceso</button>
+            </div>
+          ) : (
+            <form onSubmit={resetearPassword} className="acciones-fila" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="password"
+                placeholder="Nueva contraseña (mín. 8 caracteres)"
+                value={nuevaPassword}
+                onChange={(e) => setNuevaPassword(e.target.value)}
+                required
+                minLength={8}
+              />
+              <button type="submit" className="boton-ancho" disabled={enviando}>Guardar</button>
+              <button type="button" className="boton-lesion" onClick={() => setMostrarReset(false)}>Cancelar</button>
+            </form>
+          )}
+        </div>
+      ) : (
+        <div style={{ marginTop: 6 }}>
+          <p className="nota">Todavía no tiene este acceso.</p>
+          {mensaje && <p className="nota" style={{ color: '#1a7a3a' }}>{mensaje}</p>}
+          {error && <p className="error">{error}</p>}
+          {!mostrarForm ? (
+            <button type="button" className="boton-lesion" onClick={() => setMostrarForm(true)}>Crear acceso</button>
+          ) : (
+            <form onSubmit={crearAcceso} className="acciones-fila" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="email"
+                placeholder={ranura.placeholderEmail}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+              <input
+                type="password"
+                placeholder={ranura.permiteReutilizar ? 'Contraseña (deja en blanco si ya tiene acceso por un hermano)' : 'Contraseña (mín. 8 caracteres)'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required={!ranura.permiteReutilizar}
+                minLength={8}
+              />
+              <button type="submit" className="boton-ancho" disabled={enviando}>Crear</button>
+              <button type="button" className="boton-lesion" onClick={() => setMostrarForm(false)}>Cancelar</button>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
+function AccesoApp({ deportista, onCambio }) {
   return (
     <div>
-      <p className="nota">Este deportista todavía no tiene acceso propio a la app.</p>
-      {mensaje && <p className="nota" style={{ color: '#1a7a3a' }}>{mensaje}</p>}
-      {error && <p className="error">{error}</p>}
-      {!mostrarForm ? (
-        <button type="button" className="boton-lesion" onClick={() => setMostrarForm(true)}>Crear acceso</button>
-      ) : (
-        <form onSubmit={crearAcceso} className="acciones-fila" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            type="email"
-            placeholder="Email del deportista"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <input
-            type="password"
-            placeholder="Contraseña (mín. 8 caracteres)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={8}
-          />
-          <button type="submit" className="boton-ancho" disabled={enviando}>Crear</button>
-          <button type="button" className="boton-lesion" onClick={() => setMostrarForm(false)}>Cancelar</button>
-        </form>
-      )}
+      <p className="nota" style={{ marginBottom: 10 }}>
+        Hasta 3 accesos independientes a "Mi app" para este deportista: el suyo propio, el de su padre y el
+        de su madre — cualquiera de ellos puede confirmar la asistencia a entrenamientos y partidos. Si el
+        padre o la madre ya tiene acceso por otro hermano, escribe aquí el mismo email (sin contraseña) para
+        que vea también a este deportista con la misma cuenta.
+      </p>
+      {RANURAS_ACCESO.map((ranura) => (
+        <AccesoSlot key={ranura.parentesco} deportista={deportista} ranura={ranura} onCambio={onCambio} />
+      ))}
     </div>
   );
 }
@@ -540,6 +594,8 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
   const [deportista, setDeportista] = useState(null);
   const [historial, setHistorial] = useState([]);
   const [fichaTecnica, setFichaTecnica] = useState([]);
+  const [equipoEditandoId, setEquipoEditandoId] = useState(null);
+  const [equipoImprimiendoId, setEquipoImprimiendoId] = useState(null);
   const [deportesDisponibles, setDeportesDisponibles] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
@@ -597,9 +653,43 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
     cargarTodo();
   }
 
+  async function guardarFichaTecnica(equipoId, datos) {
+    await api.put(`/equipos/${equipoId}/deportistas/${deportistaId}/ficha-tecnica`, datos);
+    setEquipoEditandoId(null);
+    cargarTodo();
+  }
+
   if (cargando) return <p className="cargando">Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
   if (!deportista) return null;
+
+  if (equipoImprimiendoId) {
+    const ft = fichaTecnica.find((f) => f.equipoId === equipoImprimiendoId);
+    return (
+      <div className="pantalla-informe-individual">
+        <button className="boton-enlace" onClick={() => setEquipoImprimiendoId(null)}>
+          ‹ Volver a la ficha
+        </button>
+        <CabeceraInforme
+          titulo="Informe de jugador"
+          subtitulo={`${deportista.nombre} ${deportista.apellidos}${ft ? ` · ${ft.equipoNombre}` : ''}`}
+        />
+        <div className="acciones-fila" style={{ margin: '12px 0' }}>
+          <BotonInforme titulo={`informe ${deportista.nombre} ${deportista.apellidos}`} />
+        </div>
+        {ft && (
+          <TarjetaInformeJugador
+            {...deportista}
+            {...ft}
+            dorsal={ft.dorsal}
+            equipoNombre={ft.equipoNombre}
+            categoria={ft.categoria}
+            actualizadoEn={ft.fichaActualizadaEn}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="pantalla-deportista-detalle">
@@ -643,31 +733,44 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
 
       {fichaTecnica.length > 0 && (
         <div className="bloque-ficha">
-          <h2>⚽ Posición</h2>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
-            {fichaTecnica.map((ft) => {
-              const catalogo = catalogoPosicionesPara(ft.deporteNombre);
-              if (!catalogo) return null;
-              return (
-                <div key={ft.equipoId} className="esquema-posiciones-envoltorio">
-                  <p className="nota" style={{ marginBottom: 6 }}>
-                    <strong>{ft.equipoNombre}</strong> · {ft.deporteNombre}{ft.dorsal ? ` · dorsal ${ft.dorsal}` : ''}
-                  </p>
-                  <EsquemaPosiciones
-                    posiciones={catalogo}
-                    tipoCancha={ft.deporteNombre === 'Baloncesto' ? 'baloncesto' : 'futbol'}
-                    posicionPrincipal={ft.posicionPrincipal}
-                    posicionSecundaria={ft.posicionSecundaria}
+          <h2>📝 Informe de jugador</h2>
+          <div className="infj-lista">
+            {fichaTecnica.map((ft) => (
+              <div key={ft.equipoId}>
+                <p className="nota" style={{ marginBottom: 6 }}>
+                  <strong>{ft.equipoNombre}</strong> · {ft.deporteNombre}{ft.dorsal ? ` · dorsal ${ft.dorsal}` : ''}{' '}
+                  {ft.puedeEditar && (
+                    <button
+                      className="boton-enlace"
+                      onClick={() => setEquipoEditandoId((actual) => (actual === ft.equipoId ? null : ft.equipoId))}
+                    >
+                      {equipoEditandoId === ft.equipoId ? 'cerrar' : 'editar informe'}
+                    </button>
+                  )}{' '}
+                  <button className="boton-enlace" onClick={() => setEquipoImprimiendoId(ft.equipoId)}>
+                    🖨️ imprimir esta ficha
+                  </button>
+                </p>
+                {equipoEditandoId === ft.equipoId ? (
+                  <FormularioInformeJugador
+                    jugador={{ ...deportista, ...ft, dorsal: ft.dorsal }}
+                    deporteNombre={ft.deporteNombre}
+                    equipoNombre={ft.equipoNombre}
+                    categoria={ft.categoria}
+                    onGuardar={(datos) => guardarFichaTecnica(ft.equipoId, datos)}
                   />
-                  <p className="nota">
-                    {ft.posicionPrincipal
-                      ? <>Principal: <strong>{nombrePosicion(ft.deporteNombre, ft.posicionPrincipal)}</strong></>
-                      : 'Todavía sin posición marcada'}
-                    {ft.posicionSecundaria && <> · Secundaria: <strong>{nombrePosicion(ft.deporteNombre, ft.posicionSecundaria)}</strong></>}
-                  </p>
-                </div>
-              );
-            })}
+                ) : (
+                  <TarjetaInformeJugador
+                    {...deportista}
+                    {...ft}
+                    dorsal={ft.dorsal}
+                    equipoNombre={ft.equipoNombre}
+                    categoria={ft.categoria}
+                    actualizadoEn={ft.fichaActualizadaEn}
+                  />
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}
@@ -831,6 +934,9 @@ function DatosGeneralesSoloLectura({ deportista: d }) {
       <p><strong>Teléfono padre/tutor:</strong> {d.telefonoPadre || '—'}</p>
       <p><strong>Teléfono madre/tutor:</strong> {d.telefonoMadre || '—'}</p>
       <p><strong>Email:</strong> {d.email || '—'}</p>
+      <p><strong>Nacionalidad:</strong> {d.nacionalidad || '—'}</p>
+      <p><strong>Altura:</strong> {d.alturaCm ? `${d.alturaCm} cm` : '—'}</p>
+      <p><strong>Peso:</strong> {d.pesoKg ? `${d.pesoKg} kg` : '—'}</p>
     </div>
   );
 }
@@ -847,6 +953,9 @@ function FormularioDatosGenerales({ deportista, onGuardar }) {
     telefonoPadre: deportista.telefonoPadre || '',
     telefonoMadre: deportista.telefonoMadre || '',
     email: deportista.email || '',
+    nacionalidad: deportista.nacionalidad || '',
+    alturaCm: deportista.alturaCm ?? '',
+    pesoKg: deportista.pesoKg ?? '',
   });
   const [guardando, setGuardando] = useState(false);
   const [guardado, setGuardado] = useState(false);
@@ -871,6 +980,9 @@ function FormularioDatosGenerales({ deportista, onGuardar }) {
         telefonoPadre: campos.telefonoPadre || undefined,
         telefonoMadre: campos.telefonoMadre || undefined,
         email: campos.email || undefined,
+        nacionalidad: campos.nacionalidad || undefined,
+        alturaCm: campos.alturaCm === '' ? undefined : Number(campos.alturaCm),
+        pesoKg: campos.pesoKg === '' ? undefined : Number(campos.pesoKg),
       });
       setGuardado(true);
     } catch (err) {
@@ -921,6 +1033,18 @@ function FormularioDatosGenerales({ deportista, onGuardar }) {
       <label>
         Email (opcional)
         <input type="email" value={campos.email} onChange={(e) => actualizarCampo('email', e.target.value)} />
+      </label>
+      <label>
+        Nacionalidad (opcional)
+        <input value={campos.nacionalidad} onChange={(e) => actualizarCampo('nacionalidad', e.target.value)} />
+      </label>
+      <label>
+        Altura en cm (opcional)
+        <input type="number" min="0" value={campos.alturaCm} onChange={(e) => actualizarCampo('alturaCm', e.target.value)} />
+      </label>
+      <label>
+        Peso en kg (opcional)
+        <input type="number" min="0" value={campos.pesoKg} onChange={(e) => actualizarCampo('pesoKg', e.target.value)} />
       </label>
 
       {error && <p className="error">{error}</p>}

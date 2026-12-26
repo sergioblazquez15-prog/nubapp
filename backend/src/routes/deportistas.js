@@ -39,6 +39,11 @@ function filaADeportista(fila) {
   return {
     id: fila.id,
     usuarioId: fila.usuario_id,
+    // Accesos de padre/madre vinculados (ver deportista_familiares) -
+    // cada uno es { usuarioId, email, parentesco }; puede faltar uno,
+    // los dos, o puede que el mismo usuario esté también vinculado a un
+    // hermano (lo gestiona la ficha de ESE hermano, no afecta aquí).
+    familiares: fila.familiares || [],
     numeroSocio: fila.numero_socio,
     nombreDeportivo: fila.nombre_deportivo,
     nombre: fila.nombre,
@@ -50,6 +55,9 @@ function filaADeportista(fila) {
     telefonoMadre: fila.telefono_madre,
     dni: fila.dni,
     fotoUrl: fila.foto_url,
+    alturaCm: fila.altura_cm,
+    pesoKg: fila.peso_kg,
+    nacionalidad: fila.nacionalidad,
     lesionado: fila.lesionado,
     lesionDetalle: fila.lesion_detalle,
     lesionFechaAltaPrevista: fila.lesion_fecha_alta_prevista,
@@ -63,25 +71,44 @@ function filaADeportista(fila) {
 // abierto, sin fecha de baja) en un único viaje a la base de datos
 // (json_agg agrupado por deportista). El historial completo (con las
 // bajas) se consulta aparte, en GET /:id/historial-deportes.
+// DISTINCT en los dos json_agg porque ahora hay DOS joins "uno a muchos"
+// en paralelo (deportes y familiares) - sin DISTINCT, cada combinación
+// deporte×familiar saldría como una fila del producto cartesiano y los
+// arrays acabarían con entradas repetidas.
 const CONSULTA_BASE = `
   SELECT d.*,
     COALESCE(
-      json_agg(
-        json_build_object('id', dep.id, 'nombre', dep.nombre, 'tipo', dep.tipo, 'tipoDeportista', dd.tipo_deportista)
+      json_agg(DISTINCT
+        jsonb_build_object('id', dep.id, 'nombre', dep.nombre, 'tipo', dep.tipo, 'tipoDeportista', dd.tipo_deportista)
       ) FILTER (WHERE dep.id IS NOT NULL),
       '[]'
-    ) AS deportes
+    ) AS deportes,
+    COALESCE(
+      json_agg(DISTINCT
+        jsonb_build_object('usuarioId', df.usuario_id, 'parentesco', df.parentesco, 'email', uf.email)
+      ) FILTER (WHERE df.usuario_id IS NOT NULL),
+      '[]'
+    ) AS familiares
   FROM deportistas d
   LEFT JOIN deportista_deportes dd ON dd.deportista_id = d.id AND dd.fecha_baja IS NULL
   LEFT JOIN deportes dep ON dep.id = dd.deporte_id
+  LEFT JOIN deportista_familiares df ON df.deportista_id = d.id
+  LEFT JOIN usuarios uf ON uf.id = df.usuario_id
 `;
 
 // Comprueba si el usuario que pregunta ES este deportista (login propio
 // del deportista, no de su entrenador). Así puede abrir su propia ficha
 // aunque no tenga ningún equipo_personal asignado.
 async function esElMismo(usuarioId, deportistaId) {
+  // "Es él mismo" también si quien pregunta es el padre o la madre con su
+  // propio acceso (ver 32_accesos_padre_madre.sql) - ven y gestionan
+  // exactamente lo mismo que vería el propio deportista.
   const { rows } = await pool.query(
-    'SELECT 1 FROM deportistas WHERE id = $1 AND usuario_id = $2',
+    `SELECT 1 FROM deportistas d
+      WHERE d.id = $1 AND (
+        d.usuario_id = $2
+        OR EXISTS (SELECT 1 FROM deportista_familiares df WHERE df.deportista_id = d.id AND df.usuario_id = $2)
+      )`,
     [deportistaId, usuarioId]
   );
   return rows.length > 0;
@@ -153,6 +180,7 @@ router.get('/', autenticar, async (req, res) => {
         WHERE det.deportista_id = d.id AND ep.usuario_id = ${marcadorEquipo}
       )
       OR d.usuario_id = ${marcadorPropio}
+      OR EXISTS (SELECT 1 FROM deportista_familiares df WHERE df.deportista_id = d.id AND df.usuario_id = ${marcadorPropio})
     )`);
   }
 
@@ -277,6 +305,9 @@ router.put('/:id', autenticar, requiereRol(...GESTION_DEPORTIVA), async (req, re
     telefonoMadre,
     dni,
     inactivo,
+    alturaCm,
+    pesoKg,
+    nacionalidad,
   } = req.body;
 
   try {
@@ -292,8 +323,11 @@ router.put('/:id', autenticar, requiereRol(...GESTION_DEPORTIVA), async (req, re
          telefono_padre       = COALESCE($8, telefono_padre),
          telefono_madre       = COALESCE($9, telefono_madre),
          dni                  = COALESCE($10, dni),
-         inactivo             = COALESCE($11, inactivo)
-       WHERE id = $12
+         inactivo             = COALESCE($11, inactivo),
+         altura_cm            = COALESCE($12, altura_cm),
+         peso_kg              = COALESCE($13, peso_kg),
+         nacionalidad         = COALESCE($14, nacionalidad)
+       WHERE id = $15
        RETURNING id`,
       [
         nombre ?? null,
@@ -307,6 +341,9 @@ router.put('/:id', autenticar, requiereRol(...GESTION_DEPORTIVA), async (req, re
         telefonoMadre ?? null,
         dni ?? null,
         typeof inactivo === 'boolean' ? inactivo : null,
+        alturaCm ?? null,
+        pesoKg ?? null,
+        nacionalidad ?? null,
         req.params.id,
       ]
     );
@@ -418,11 +455,29 @@ router.get('/:id/ficha-tecnica', autenticar, async (req, res) => {
       if (!autorizado) return res.status(403).json({ error: 'No tienes permiso para esto' });
     }
     const { rows } = await pool.query(
-      `SELECT e.id AS "equipoId", e.nombre AS "equipoNombre", dep.nombre AS "deporteNombre",
-              det.dorsal, ft.posicion_principal AS "posicionPrincipal", ft.posicion_secundaria AS "posicionSecundaria",
+      `SELECT e.id AS "equipoId", e.nombre AS "equipoNombre", e.categoria, dep.nombre AS "deporteNombre",
+              det.dorsal, ft.id AS "fichaTecnicaId", ft.lateralidad, ft.genero,
+              ft.posicion_principal AS "posicionPrincipal", ft.posicion_secundaria AS "posicionSecundaria",
               ft.valoracion_tecnica AS "valoracionTecnica", ft.valoracion_tactica AS "valoracionTactica",
               ft.valoracion_fisica AS "valoracionFisica", ft.valoracion_psicologica AS "valoracionPsicologica",
-              ft.valoracion_personalidad AS "valoracionPersonalidad"
+              ft.valoracion_personalidad AS "valoracionPersonalidad",
+              ft.nota_global AS "notaGlobal", ft.elaborado_por AS "elaboradoPor",
+              ft.actualizado_en AS "fichaActualizadaEn",
+              COALESCE((
+                SELECT json_agg(jsonb_build_object('texto', n.texto, 'autor', n.autor, 'creadoEn', n.creado_en) ORDER BY n.creado_en DESC)
+                FROM informe_jugador_notas n WHERE n.ficha_tecnica_id = ft.id AND n.tipo = 'fortaleza'
+              ), '[]') AS "fortalezas",
+              COALESCE((
+                SELECT json_agg(jsonb_build_object('texto', n.texto, 'autor', n.autor, 'creadoEn', n.creado_en) ORDER BY n.creado_en DESC)
+                FROM informe_jugador_notas n WHERE n.ficha_tecnica_id = ft.id AND n.tipo = 'mejora'
+              ), '[]') AS "areasMejora",
+              COALESCE((
+                SELECT json_agg(jsonb_build_object('texto', n.texto, 'autor', n.autor, 'creadoEn', n.creado_en) ORDER BY n.creado_en DESC)
+                FROM informe_jugador_notas n WHERE n.ficha_tecnica_id = ft.id AND n.tipo = 'observacion'
+              ), '[]') AS "observaciones",
+              EXISTS (
+                SELECT 1 FROM equipo_personal ep WHERE ep.equipo_id = e.id AND ep.usuario_id = $2
+              ) AS "esPersonalEquipo"
        FROM deportista_equipo_temporada det
        JOIN equipos e ON e.id = det.equipo_id
        JOIN deportes dep ON dep.id = e.deporte_id
@@ -430,9 +485,10 @@ router.get('/:id/ficha-tecnica', autenticar, async (req, res) => {
        LEFT JOIN fichas_tecnicas ft ON ft.deportista_equipo_temp_id = det.id
        WHERE det.deportista_id = $1 AND t.es_principal = TRUE AND e.inactivo = FALSE
        ORDER BY e.nombre`,
-      [req.params.id]
+      [req.params.id, usuarioId]
     );
-    res.json(rows);
+    const puedeEditarSiempre = roles.some((r) => ACCESO_TOTAL_LECTURA.includes(r));
+    res.json(rows.map((fila) => ({ ...fila, puedeEditar: puedeEditarSiempre || fila.esPersonalEquipo })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al consultar la ficha técnica' });
@@ -922,50 +978,134 @@ router.post('/importar', autenticar, requiereRol('administrador'), subidaExcelDe
   });
 });
 
-// --- Acceso propio a la app (login del deportista) ---------------------
+// --- Accesos a la app (login del deportista, y de su padre/madre) -------
+//
+// Un deportista puede tener hasta 3 accesos independientes a "Mi app",
+// cada uno con su propio email/contraseña: el suyo (titular), el de su
+// padre y el de su madre (ver 32_accesos_padre_madre.sql) - pensado para
+// cuando el jugador/a todavía no tiene móvil propio y quien confirma la
+// asistencia a entrenamientos/partidos es el padre o la madre. Los tres
+// ven y gestionan exactamente la misma ficha/calendario, no hay ninguna
+// diferencia de permisos entre ellos dentro de "Mi app".
+//
+// Además, si el padre/madre YA tiene un acceso de otro hermano suyo en el
+// club (mismo email), se REUTILIZA esa misma cuenta en vez de crear una
+// nueva - así entra una sola vez y ve a todos sus hijos (ver "Mi app":
+// usuario.perfiles). Por seguridad, solo se reutiliza una cuenta que sea
+// puramente de deportista/familia (nunca una cuenta de personal del
+// club, para que un email que por lo que sea coincida con el de un
+// entrenador/coordinador no le cuele sin querer el acceso a un menor).
 
-// POST /api/deportistas/:id/acceso - crea un usuario de login con rol
-// "deportista" y lo enlaza a esta ficha (deportistas.usuario_id), para que
-// pueda entrar a "Mi app" con su propio email/contraseña. Solo
-// administrador (es dar de alta una cuenta, igual que en Usuarios). Si el
-// deportista ya tenía un acceso propio, hay que quitárselo primero (no se
-// sobrescribe sin más, para no perder sin querer la cuenta anterior).
+const ETIQUETA_PARENTESCO = { titular: 'propio', padre: 'del padre', madre: 'de la madre' };
+
+async function crearUsuarioDeportista(cliente, email, password, { nombre, apellidos }) {
+  const passwordHash = await bcrypt.hash(password, RONDAS_BCRYPT);
+  const { rows: nuevoUsuario } = await cliente.query(
+    `INSERT INTO usuarios (email, password_hash, nombre_completo) VALUES ($1, $2, $3) RETURNING id`,
+    [email, passwordHash, `${nombre} ${apellidos}`]
+  );
+  const usuarioId = nuevoUsuario[0].id;
+  const { rows: rolDeportista } = await cliente.query(`SELECT id FROM roles WHERE nombre = 'deportista'`);
+  await cliente.query('INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)', [usuarioId, rolDeportista[0].id]);
+  return usuarioId;
+}
+
+// POST /api/deportistas/:id/acceso - body: { parentesco, email, password }
+// - parentesco: 'titular', 'padre' o 'madre'.
+// - Para 'titular' siempre se crea una cuenta nueva (password obligatoria).
+// - Para 'padre'/'madre': si ya existe una cuenta de deportista/familia
+//   con ese email (de un hermano), se vincula esa misma (password no hace
+//   falta); si no existe, se crea una nueva (password obligatoria).
+// Solo administrador (es dar de alta una cuenta, igual que en Usuarios).
 router.post('/:id/acceso', autenticar, requiereRol('administrador'), async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password || password.length < 8) {
-    return res.status(400).json({ error: 'email y contraseña (mínimo 8 caracteres) son obligatorios' });
+  const { email, password, parentesco } = req.body;
+  if (!['titular', 'padre', 'madre'].includes(parentesco)) {
+    return res.status(400).json({ error: "parentesco debe ser 'titular', 'padre' o 'madre'" });
   }
+  if (!email) {
+    return res.status(400).json({ error: 'email es obligatorio' });
+  }
+  const emailNormalizado = email.toLowerCase().trim();
+
   const cliente = await pool.connect();
   try {
     await cliente.query('BEGIN');
-    const { rows: actual } = await cliente.query(
+    const { rows: deportistaRows } = await cliente.query(
       'SELECT usuario_id, nombre, apellidos FROM deportistas WHERE id = $1 FOR UPDATE',
       [req.params.id]
     );
-    if (!actual[0]) { await cliente.query('ROLLBACK'); return res.status(404).json({ error: 'Deportista no encontrado' }); }
-    if (actual[0].usuario_id) {
+    if (!deportistaRows[0]) {
       await cliente.query('ROLLBACK');
-      return res.status(409).json({ error: 'Este deportista ya tiene un acceso propio' });
+      return res.status(404).json({ error: 'Deportista no encontrado' });
+    }
+    const deportista = deportistaRows[0];
+
+    if (parentesco === 'titular') {
+      if (deportista.usuario_id) {
+        await cliente.query('ROLLBACK');
+        return res.status(409).json({ error: 'Este deportista ya tiene un acceso propio' });
+      }
+      if (!password || password.length < 8) {
+        await cliente.query('ROLLBACK');
+        return res.status(400).json({ error: 'contraseña (mínimo 8 caracteres) es obligatoria' });
+      }
+      const usuarioId = await crearUsuarioDeportista(cliente, emailNormalizado, password, deportista);
+      await cliente.query('UPDATE deportistas SET usuario_id = $1 WHERE id = $2', [usuarioId, req.params.id]);
+      await cliente.query('COMMIT');
+      return res.status(201).json({ usuarioId, email: emailNormalizado, parentesco, vinculoExistente: false });
     }
 
-    const passwordHash = await bcrypt.hash(password, RONDAS_BCRYPT);
-    const nombreCompleto = `${actual[0].nombre} ${actual[0].apellidos}`;
-    const { rows: nuevoUsuario } = await cliente.query(
-      `INSERT INTO usuarios (email, password_hash, nombre_completo) VALUES ($1, $2, $3) RETURNING id`,
-      [email.toLowerCase().trim(), passwordHash, nombreCompleto]
+    // padre / madre
+    const { rows: yaTiene } = await cliente.query(
+      'SELECT 1 FROM deportista_familiares WHERE deportista_id = $1 AND parentesco = $2',
+      [req.params.id, parentesco]
     );
-    const usuarioId = nuevoUsuario[0].id;
+    if (yaTiene[0]) {
+      await cliente.query('ROLLBACK');
+      return res.status(409).json({ error: `Este deportista ya tiene un acceso ${ETIQUETA_PARENTESCO[parentesco]}` });
+    }
 
-    const { rows: rolDeportista } = await cliente.query(`SELECT id FROM roles WHERE nombre = 'deportista'`);
-    await cliente.query('INSERT INTO usuario_roles (usuario_id, rol_id) VALUES ($1, $2)', [usuarioId, rolDeportista[0].id]);
-    await cliente.query('UPDATE deportistas SET usuario_id = $1 WHERE id = $2', [usuarioId, req.params.id]);
+    const { rows: existente } = await cliente.query(
+      `SELECT u.id, COALESCE(array_agg(r.nombre) FILTER (WHERE r.nombre IS NOT NULL), '{}') AS roles
+         FROM usuarios u
+         LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id
+         LEFT JOIN roles r ON r.id = ur.rol_id
+        WHERE u.email = $1
+        GROUP BY u.id`,
+      [emailNormalizado]
+    );
+
+    let usuarioId;
+    let vinculoExistente = false;
+    if (existente[0]) {
+      const esSoloFamiliar = existente[0].roles.length > 0 && existente[0].roles.every((r) => r === 'deportista');
+      if (!esSoloFamiliar) {
+        await cliente.query('ROLLBACK');
+        return res.status(409).json({
+          error: 'Ya existe una cuenta con ese email que no es de deportista/familia (sería personal del club) - usa otro email',
+        });
+      }
+      usuarioId = existente[0].id;
+      vinculoExistente = true;
+    } else {
+      if (!password || password.length < 8) {
+        await cliente.query('ROLLBACK');
+        return res.status(400).json({ error: 'contraseña (mínimo 8 caracteres) es obligatoria para crear el acceso' });
+      }
+      usuarioId = await crearUsuarioDeportista(cliente, emailNormalizado, password, deportista);
+    }
+
+    await cliente.query(
+      'INSERT INTO deportista_familiares (deportista_id, usuario_id, parentesco) VALUES ($1, $2, $3)',
+      [req.params.id, usuarioId, parentesco]
+    );
 
     await cliente.query('COMMIT');
-    res.status(201).json({ usuarioId, email: email.toLowerCase().trim() });
+    res.status(201).json({ usuarioId, email: emailNormalizado, parentesco, vinculoExistente });
   } catch (err) {
     await cliente.query('ROLLBACK');
     if (err.code === '23505') {
-      return res.status(409).json({ error: 'Ya existe un usuario con ese email' });
+      return res.status(409).json({ error: 'Ya existe un usuario con ese email, o ese vínculo ya existía' });
     }
     console.error(err);
     res.status(500).json({ error: 'Error al crear el acceso' });
@@ -974,19 +1114,60 @@ router.post('/:id/acceso', autenticar, requiereRol('administrador'), async (req,
   }
 });
 
-// DELETE /api/deportistas/:id/acceso - revoca el acceso propio: desenlaza
-// la ficha de su usuario y deja ese usuario inactivo (no se borra, para no
-// perder histórico de quién hizo qué). Solo administrador.
+// DELETE /api/deportistas/:id/acceso?parentesco=titular|padre|madre -
+// revoca ESE acceso: desenlaza esta ficha del usuario (o quita la fila de
+// deportista_familiares) y, SOLO SI ese usuario no sigue haciendo falta
+// para ningún otro deportista (ni como titular, ni como padre/madre de
+// un hermano), lo deja inactivo (no se borra, para no perder histórico de
+// quién hizo qué). No toca los otros accesos de este mismo deportista.
+// Solo administrador.
 router.delete('/:id/acceso', autenticar, requiereRol('administrador'), async (req, res) => {
+  const { parentesco } = req.query;
+  if (!['titular', 'padre', 'madre'].includes(parentesco)) {
+    return res.status(400).json({ error: "parentesco debe ser 'titular', 'padre' o 'madre'" });
+  }
   const cliente = await pool.connect();
   try {
     await cliente.query('BEGIN');
-    const { rows: actual } = await cliente.query('SELECT usuario_id FROM deportistas WHERE id = $1 FOR UPDATE', [req.params.id]);
-    if (!actual[0]) { await cliente.query('ROLLBACK'); return res.status(404).json({ error: 'Deportista no encontrado' }); }
-    if (!actual[0].usuario_id) { await cliente.query('ROLLBACK'); return res.status(404).json({ error: 'Este deportista no tiene acceso propio' }); }
+    let usuarioId;
 
-    await cliente.query('UPDATE deportistas SET usuario_id = NULL WHERE id = $1', [req.params.id]);
-    await cliente.query('UPDATE usuarios SET inactivo = TRUE WHERE id = $1', [actual[0].usuario_id]);
+    if (parentesco === 'titular') {
+      const { rows: actual } = await cliente.query('SELECT usuario_id FROM deportistas WHERE id = $1 FOR UPDATE', [req.params.id]);
+      if (!actual[0]) { await cliente.query('ROLLBACK'); return res.status(404).json({ error: 'Deportista no encontrado' }); }
+      if (!actual[0].usuario_id) {
+        await cliente.query('ROLLBACK');
+        return res.status(404).json({ error: 'Este deportista no tiene acceso propio' });
+      }
+      usuarioId = actual[0].usuario_id;
+      await cliente.query('UPDATE deportistas SET usuario_id = NULL WHERE id = $1', [req.params.id]);
+    } else {
+      const { rows: vinculo } = await cliente.query(
+        'SELECT usuario_id FROM deportista_familiares WHERE deportista_id = $1 AND parentesco = $2 FOR UPDATE',
+        [req.params.id, parentesco]
+      );
+      if (!vinculo[0]) {
+        await cliente.query('ROLLBACK');
+        return res.status(404).json({ error: `Este deportista no tiene acceso ${ETIQUETA_PARENTESCO[parentesco]}` });
+      }
+      usuarioId = vinculo[0].usuario_id;
+      await cliente.query(
+        'DELETE FROM deportista_familiares WHERE deportista_id = $1 AND parentesco = $2',
+        [req.params.id, parentesco]
+      );
+    }
+
+    // ¿Le sigue haciendo falta esta cuenta para algún OTRO deportista
+    // (hermano)? Si no, se inactiva; si sí, se deja activa (solo se quita
+    // el vínculo con este deportista concreto).
+    const { rows: otrosVinculos } = await cliente.query(
+      `SELECT 1 FROM deportistas WHERE usuario_id = $1
+       UNION
+       SELECT 1 FROM deportista_familiares WHERE usuario_id = $1`,
+      [usuarioId]
+    );
+    if (otrosVinculos.length === 0) {
+      await cliente.query('UPDATE usuarios SET inactivo = TRUE WHERE id = $1', [usuarioId]);
+    }
 
     await cliente.query('COMMIT');
     res.json({ ok: true });
