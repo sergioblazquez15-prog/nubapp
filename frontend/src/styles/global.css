@@ -21,6 +21,15 @@
   --radio: 14px;
   --sombra: 0 2px 8px rgba(20, 20, 20, 0.07);
   --sombra-tarjeta: 0 4px 16px rgba(20, 20, 20, 0.06);
+
+  /* Estados de la cuadrícula de asistencia mensual (deliberadamente fuera
+     de la paleta negro/dorado del club: aquí interesa más que se
+     distingan a simple vista que que combinen con la marca). */
+  --asisg-ok: #2f8f4e;
+  --asisg-falta: #c0392b;
+  --asisg-just: #b8860b;
+  --asisg-lesion: #4a6fa1;
+  --asisg-sancion: #6d2142;
 }
 
 * {
@@ -2110,4 +2119,747 @@ main {
   display: inline-block;
   margin-right: 6px;
   vertical-align: -1px;
+}
+
+/* ---------- Informe de jugador (ficha visual negro/dorado) ---------- */
+.infj-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.infj-editor {
+  display: grid;
+  grid-template-columns: minmax(300px, 420px) minmax(280px, 1fr);
+  gap: 24px;
+  align-items: start;
+  margin: 8px 0 16px;
+}
+
+@media (max-width: 860px) {
+  .infj-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+.infj-vista-previa {
+  position: sticky;
+  top: 12px;
+}
+
+@media (max-width: 860px) {
+  .infj-vista-previa {
+    position: static;
+  }
+}
+
+.infj-tarjeta {
+  background: var(--color-superficie);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra-tarjeta);
+  overflow: hidden;
+  max-width: 680px;
+  color: var(--color-texto);
+}
+
+.infj-cabecera {
+  background: #0b0b0b;
+  color: #fff;
+  padding: 18px 24px 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  border-bottom: 4px solid var(--color-primario);
+}
+
+.infj-cabecera small {
+  display: block;
+  color: var(--color-primario);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.infj-cabecera h2 {
+  margin: 2px 0 0;
+  font-size: 24px;
+}
+
+.infj-cabecera-equipo {
+  text-align: right;
+  font-size: 13px;
+  color: #ccc;
+}
+
+.infj-cabecera-equipo strong {
+  display: block;
+  font-size: 15px;
+  color: #fff;
+}
+
+.infj-id {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 20px;
+  padding: 20px 24px 0;
+}
+
+.infj-foto {
+  width: 130px;
+  height: 160px;
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+  background: #1a1a1a;
+}
+
+.infj-foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.infj-foto-vacia {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #777;
+  font-size: 40px;
+  font-weight: 700;
+}
+
+.infj-dorsal {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: var(--color-primario);
+  color: var(--color-primario-ink);
+  font-weight: 800;
+  font-size: 24px;
+  padding: 2px 10px 0;
+  border-top-left-radius: 6px;
+}
+
+.infj-nombre small {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-texto-tenue);
+}
+
+.infj-nombre h3 {
+  margin: 2px 0 10px;
+  font-size: 26px;
+  text-transform: uppercase;
+}
+
+.infj-datos-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  border-top: 2px solid var(--color-texto);
+}
+
+.infj-datos-grid div {
+  padding: 6px 0 5px;
+  border-bottom: 1px solid var(--color-borde);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin-right: 14px;
+}
+
+.infj-datos-grid span {
+  color: var(--color-texto-tenue);
+}
+
+.infj-mid {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) 1fr;
+  gap: 20px;
+  padding: 18px 24px 0;
+}
+
+@media (max-width: 480px) {
+  .infj-mid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.infj-tt {
+  font-size: 15px;
+  text-transform: uppercase;
+  margin: 0 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.infj-tt::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: var(--color-primario);
+}
+
+.infj-pos {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.infj-pos div {
+  flex: 1;
+  border: 2px solid var(--color-texto);
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+
+.infj-pos div.on {
+  background: var(--color-texto);
+  color: #fff;
+  border-color: var(--color-texto);
+}
+
+.infj-pos span {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--color-texto-tenue);
+}
+
+.infj-pos div.on span {
+  color: var(--color-primario);
+}
+
+.infj-pos b {
+  font-size: 15px;
+}
+
+.infj-barras div {
+  display: grid;
+  grid-template-columns: 90px 1fr 28px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.infj-barras i {
+  display: block;
+  height: 10px;
+  background: var(--color-superficie-alt);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.infj-barras i u {
+  display: block;
+  height: 100%;
+  background: var(--color-texto);
+  border-radius: 5px;
+}
+
+.infj-barras i u.alta {
+  background: var(--color-primario);
+}
+
+.infj-barras b {
+  text-align: right;
+}
+
+.infj-global {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  background: #0b0b0b;
+  color: #fff;
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+
+.infj-global b {
+  font-size: 36px;
+  color: var(--color-primario);
+}
+
+.infj-global strong {
+  display: block;
+  font-size: 15px;
+  color: #fff;
+}
+
+.infj-global span {
+  font-size: 12px;
+  color: #ccc;
+}
+
+.infj-texto {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 20px;
+  padding: 16px 24px 0;
+}
+
+.infj-texto .infj-full {
+  grid-column: 1 / -1;
+}
+
+.infj-nota-vacia {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--color-texto-tenue);
+}
+
+.infj-notas {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.infj-nota p {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.infj-nota span {
+  font-size: 11px;
+  color: var(--color-texto-tenue);
+}
+
+.infj-nota-borrador p {
+  font-style: italic;
+}
+
+.infj-nota-borrador span {
+  color: var(--color-primario-hover);
+  font-weight: 700;
+}
+
+.infj-pie {
+  margin-top: 14px;
+  padding: 10px 24px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--color-texto-tenue);
+  border-top: 1px solid var(--color-borde);
+}
+
+.infj-pie b {
+  color: var(--color-texto);
+}
+
+@media print {
+  .infj-tarjeta {
+    box-shadow: none;
+    border: 1px solid #ccc;
+    break-inside: avoid;
+    max-width: none;
+  }
+
+  .infj-lista > * {
+    break-after: page;
+  }
+
+  .infj-lista > *:last-child {
+    break-after: auto;
+  }
+
+  .infj-editor {
+    display: none;
+  }
+}
+
+/* =====================================================================
+   Asistencia mensual: cuadrícula de toda la plantilla x días del mes
+   (ver frontend/src/components/AsistenciaMensual.jsx)
+   ===================================================================== */
+
+.seg-vista {
+  display: inline-flex;
+  border: 1px solid var(--color-borde);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.seg-vista button {
+  background: var(--color-superficie);
+  border: 0;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--color-texto);
+}
+
+.seg-vista button.on {
+  background: var(--color-primario);
+  color: var(--color-primario-ink);
+}
+
+.asisg-envoltorio {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.asisg-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.asisg-barra .nav-mes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.asisg-barra .nav-mes button {
+  border: 1px solid var(--color-borde);
+  background: var(--color-superficie);
+  cursor: pointer;
+  color: var(--color-texto);
+}
+
+.asisg-barra .nav-mes button[title] {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.asisg-barra .mes-actual {
+  min-width: 150px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 14.5px;
+}
+
+.asisg-boton-hoy {
+  padding: 6px 14px !important;
+  font-size: 12.5px !important;
+}
+
+.asisg-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--color-texto-tenue);
+}
+
+.asisg-leyenda span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.asisg-pastilla {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  font-style: normal;
+  color: #fff;
+}
+
+.asisg-tabla-envoltorio {
+  background: var(--color-superficie);
+  border: 1px solid var(--color-borde);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra-tarjeta);
+  overflow: hidden;
+}
+
+.asisg-tabla-scroll {
+  overflow: auto;
+  max-height: 68vh;
+}
+
+table.asisg-tabla {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  width: max-content;
+}
+
+.asisg-tabla th,
+.asisg-tabla td {
+  border-bottom: 1px solid var(--color-borde);
+  border-right: 1px solid var(--color-superficie-alt);
+  padding: 0;
+  background: var(--color-superficie);
+}
+
+.asisg-col-jugador {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  width: 190px;
+  min-width: 190px;
+  max-width: 190px;
+  background: var(--color-superficie);
+  border-right: 1px solid var(--color-borde) !important;
+}
+
+thead .asisg-col-jugador {
+  z-index: 4;
+  top: 0;
+}
+
+.asisg-celda-jugador {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+}
+
+.asisg-avatar-mini {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--color-primario-ink);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+
+.asisg-nombre-jugador {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.asisg-nombre-jugador b {
+  font-size: 12.5px;
+}
+
+.asisg-nombre-jugador span {
+  font-size: 10.5px;
+  color: var(--color-texto-tenue);
+}
+
+.asisg-tabla thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--color-superficie-alt);
+  font-weight: 700;
+}
+
+th.asisg-cab-jugador {
+  text-align: left;
+  padding: 10px 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-texto-tenue);
+}
+
+.asisg-cab-dia {
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  text-align: center;
+  padding: 4px 0 6px;
+}
+
+.asisg-cab-dia .num {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.asisg-cab-dia .dow {
+  display: block;
+  font-size: 9px;
+  color: var(--color-texto-tenue);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.asisg-cab-dia .icono-tipo {
+  display: block;
+  font-size: 10px;
+  height: 12px;
+  line-height: 12px;
+  color: var(--color-texto-tenue);
+}
+
+.asisg-cab-dia.asisg-tipo-entreno {
+  background: #f6f1e3;
+}
+
+.asisg-cab-dia.asisg-tipo-partido {
+  background: #fdf1d8;
+}
+
+.asisg-cab-dia.asisg-hoy {
+  outline: 2px solid var(--color-primario);
+  outline-offset: -2px;
+}
+
+.asisg-boton-todos {
+  display: none;
+  margin: 2px auto 0;
+  font-size: 8.5px;
+  font-weight: 700;
+  border: 1px solid var(--color-borde);
+  background: var(--color-superficie);
+  border-radius: 999px;
+  padding: 1px 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  color: var(--color-texto);
+}
+
+.asisg-cab-dia:hover .asisg-boton-todos {
+  display: block;
+}
+
+.asisg-celda-dia {
+  width: 38px;
+  min-width: 38px;
+  max-width: 38px;
+  text-align: center;
+  padding: 4px 0;
+}
+
+.asisg-celda-dia.asisg-finde {
+  background: #fbfaf7;
+}
+
+.asisg-celda-dia.asisg-hoy {
+  background: #fffaf0;
+}
+
+.asisg-marca {
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1.5px dashed #d8d2c2;
+  color: transparent;
+  background: transparent;
+}
+
+.asisg-marca:hover {
+  border-color: var(--color-texto-tenue);
+}
+
+.asisg-marca.asisg-solo-lectura {
+  cursor: default;
+}
+
+.asisg-marca.asisg-guardando {
+  opacity: 0.5;
+}
+
+.asisg-marca.asistio {
+  background: var(--asisg-ok);
+  border: none;
+  color: #fff;
+}
+
+.asisg-marca.falta {
+  background: var(--asisg-falta);
+  border: none;
+  color: #fff;
+}
+
+.asisg-marca.justificada {
+  background: var(--asisg-just);
+  border: none;
+  color: #fff;
+}
+
+.asisg-marca.lesionado {
+  background: var(--asisg-lesion);
+  border: none;
+  color: #fff;
+}
+
+.asisg-marca.sancionado {
+  background: var(--asisg-sancion);
+  border: none;
+  color: #fff;
+}
+
+.asisg-col-resumen {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: var(--color-superficie);
+  border-left: 1px solid var(--color-borde) !important;
+}
+
+thead .asisg-col-resumen {
+  z-index: 4;
+}
+
+.asisg-celda-resumen {
+  padding: 6px 10px;
+  display: flex;
+  gap: 9px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.asisg-celda-resumen b {
+  font-size: 12px;
+}
+
+.asisg-pct b {
+  color: var(--asisg-ok);
+}
+
+.asisg-faltas-altas {
+  color: var(--asisg-falta);
+  font-weight: 800;
+}
+
+th.asisg-cab-resumen {
+  padding: 10px 10px;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--color-texto-tenue);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.asisg-tabla tbody tr:nth-child(even) td:not(.asisg-col-jugador):not(.asisg-col-resumen) {
+  background: #fdfcfa;
 }

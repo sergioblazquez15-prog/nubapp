@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { AsistenciaEquipo } from './Equipos';
+import { AsistenciaMensualEquipo } from '../components/AsistenciaMensual';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
 
 const PUEDE_MARCAR = ['administrador', 'direccion_deportiva', 'coordinador', 'entrenador', 'monitor'];
@@ -27,6 +28,7 @@ export default function Asistencia() {
   const [equipoId, setEquipoId] = useState('');
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  const [vista, setVista] = useState('mensual'); // 'mensual' | 'sesiones'
 
   useEffect(() => {
     async function cargar() {
@@ -72,16 +74,36 @@ export default function Asistencia() {
         <p className="nota">No tienes equipos asignados esta temporada.</p>
       ) : (
         <>
-          <div className="barra-filtros" style={{ marginBottom: 16 }}>
+          <div className="barra-filtros" style={{ marginBottom: 16, justifyContent: 'space-between' }}>
             <select value={equipoId} onChange={(e) => setEquipoId(e.target.value)}>
               {equipos.map((eq) => (
                 <option key={eq.id} value={eq.id}>{eq.nombre} · {eq.deporteNombre}</option>
               ))}
             </select>
+            <div className="seg-vista">
+              <button
+                type="button"
+                className={vista === 'mensual' ? 'on' : ''}
+                onClick={() => setVista('mensual')}
+              >
+                📅 Vista mensual
+              </button>
+              <button
+                type="button"
+                className={vista === 'sesiones' ? 'on' : ''}
+                onClick={() => setVista('sesiones')}
+              >
+                📋 Lista de sesiones
+              </button>
+            </div>
           </div>
           {equipoId && (
             <div className="bloque-ficha">
-              <AsistenciaEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
+              {vista === 'mensual' ? (
+                <AsistenciaMensualEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
+              ) : (
+                <AsistenciaEquipo equipoId={equipoId} temporadaId={temporadaId} puedeGestionar={puedeMarcar} />
+              )}
             </div>
           )}
         </>

@@ -243,6 +243,251 @@ router.post('/', autenticar, async (req, res) => {
   }
 });
 
+// =====================================================================
+// Asistencia mensual (cuadrícula visual: toda la plantilla x días del
+// mes, con entreno/partido/libre por columna) — ver conversación con
+// Sergio: quiere algo más visual que la lista de sesiones de arriba,
+// pensado para marcar asistencia muy rápido desde una pantalla amplia.
+//
+// Decisiones de diseño importantes:
+//  - El "tipo" de cada día (entreno/partido/libre) NO es un dato nuevo
+//    que haya que mantener a mano: se deduce de si ese día hay una
+//    sesión de grupo (tabla sesiones, excluyendo recuperaciones, que son
+//    de un solo deportista) y/o un partido (tabla partidos, ya existente
+//    para las estadísticas). Así nunca se desincroniza de lo que ya hay
+//    en "Sesiones y asistencia" ni en "Partidos".
+//  - Marcar una celda de un día que todavía no tiene sesión de grupo
+//    crea esa sesión sobre la marcha (sin título, sin cancelar) — es la
+//    MISMA sesión que luego aparece en la tabla de siempre, no un
+//    sistema aparte. Si luego se borra esa sesión desde allí, se borra
+//    también su asistencia (ON DELETE CASCADE, como siempre).
+//  - Los 5 estados de una celda se guardan reutilizando asistio/
+//    justificada (para que el resumen de faltas sin justificar y el
+//    aviso del dashboard seguro sigan funcionando igual) más la nueva
+//    columna estado_especial para lesionado/sancionado:
+//      asistió            → asistio=true,  justificada=false, especial=NULL
+//      falta               → asistio=false, justificada=false, especial=NULL
+//      falta justificada   → asistio=false, justificada=true,  especial=NULL
+//      lesionado           → asistio=false, justificada=true,  especial='lesionado'
+//      sancionado          → asistio=false, justificada=true,  especial='sancionado'
+//      sin marcar          → se borra la fila de asistencia
+// =====================================================================
+
+const ESTADOS_CUADRICULA = ['asistio', 'falta', 'justificada', 'lesionado', 'sancionado'];
+
+function estadoAFilaAsistencia(estado) {
+  if (estado === 'asistio') return { asistio: true, justificada: false, estadoEspecial: null };
+  if (estado === 'falta') return { asistio: false, justificada: false, estadoEspecial: null };
+  if (estado === 'justificada') return { asistio: false, justificada: true, estadoEspecial: null };
+  if (estado === 'lesionado') return { asistio: false, justificada: true, estadoEspecial: 'lesionado' };
+  if (estado === 'sancionado') return { asistio: false, justificada: true, estadoEspecial: 'sancionado' };
+  return null; // estado null/desconocido = "sin marcar" → se borra la fila
+}
+
+function filaAEstadoCuadricula(fila) {
+  if (fila.estado_especial) return fila.estado_especial;
+  if (fila.asistio === true) return 'asistio';
+  if (fila.asistio === false) return fila.justificada ? 'justificada' : 'falta';
+  return null; // asistio === null: todavía sin marcar (puede existir la fila solo por confirmación previa del deportista)
+}
+
+// Busca la sesión de GRUPO (no recuperación) de ese equipo ese día, o la
+// crea sin título si no existe todavía — para que marcar una celda nunca
+// falle solo porque nadie había dado de alta la sesión antes.
+async function buscarOCrearSesionDelDia(client, { equipoId, temporadaId, fecha, usuarioId }) {
+  const { rows } = await client.query(
+    `SELECT id FROM sesiones WHERE equipo_id = $1 AND fecha = $2 AND es_recuperacion = FALSE LIMIT 1`,
+    [equipoId, fecha]
+  );
+  if (rows[0]) return rows[0].id;
+  const { rows: creada } = await client.query(
+    `INSERT INTO sesiones (equipo_id, temporada_id, fecha, creado_por) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [equipoId, temporadaId, fecha, usuarioId]
+  );
+  return creada[0].id;
+}
+
+// GET /api/sesiones/cuadricula-mensual?equipoId=&temporadaId=&anio=&mes=
+// (mes en 1-12) - toda la plantilla, los días de ese mes con su tipo
+// (entreno/partido/libre) y el estado de cada celda, más un resumen del
+// mes por jugador.
+router.get('/cuadricula-mensual', autenticar, async (req, res) => {
+  const { equipoId, temporadaId, anio, mes } = req.query;
+  if (!equipoId || !temporadaId || !anio || !mes) {
+    return res.status(400).json({ error: 'equipoId, temporadaId, anio y mes son obligatorios' });
+  }
+  if (!(await puedeVerEquipo(req, equipoId))) {
+    return res.status(403).json({ error: 'No tienes permiso para esto' });
+  }
+  const anioNum = Number(anio);
+  const mesNum = Number(mes);
+  const desde = `${anioNum}-${String(mesNum).padStart(2, '0')}-01`;
+  const numDias = new Date(Date.UTC(anioNum, mesNum, 0)).getUTCDate();
+  const hasta = `${anioNum}-${String(mesNum).padStart(2, '0')}-${String(numDias).padStart(2, '0')}`;
+  try {
+    const [{ rows: jugadores }, { rows: sesionesDelMes }, { rows: partidosDelMes }, { rows: asistencias }] = await Promise.all([
+      pool.query(
+        `SELECT d.id, d.nombre, d.apellidos, det.dorsal
+         FROM deportista_equipo_temporada det
+         JOIN deportistas d ON d.id = det.deportista_id
+         WHERE det.equipo_id = $1 AND det.temporada_id = $2
+         ORDER BY det.dorsal NULLS LAST, d.apellidos, d.nombre`,
+        [equipoId, temporadaId]
+      ),
+      pool.query(
+        `SELECT fecha FROM sesiones
+         WHERE equipo_id = $1 AND temporada_id = $2 AND es_recuperacion = FALSE AND cancelada = FALSE
+           AND fecha BETWEEN $3 AND $4`,
+        [equipoId, temporadaId, desde, hasta]
+      ),
+      pool.query(
+        `SELECT fecha, rival FROM partidos WHERE equipo_id = $1 AND temporada_id = $2 AND fecha BETWEEN $3 AND $4`,
+        [equipoId, temporadaId, desde, hasta]
+      ),
+      pool.query(
+        `SELECT s.fecha, a.deportista_id, a.asistio, a.justificada, a.estado_especial
+         FROM asistencia a
+         JOIN sesiones s ON s.id = a.sesion_id
+         WHERE s.equipo_id = $1 AND s.temporada_id = $2 AND s.es_recuperacion = FALSE
+           AND s.fecha BETWEEN $3 AND $4`,
+        [equipoId, temporadaId, desde, hasta]
+      ),
+    ]);
+
+    const diasConSesion = new Set(sesionesDelMes.map((f) => f.fecha.toISOString().slice(0, 10)));
+    const partidosPorFecha = {};
+    partidosDelMes.forEach((f) => { partidosPorFecha[f.fecha.toISOString().slice(0, 10)] = f.rival; });
+
+    const dias = [];
+    for (let d = 1; d <= numDias; d++) {
+      const fecha = `${anioNum}-${String(mesNum).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      dias.push({
+        fecha,
+        tieneSesion: diasConSesion.has(fecha),
+        tienePartido: Object.prototype.hasOwnProperty.call(partidosPorFecha, fecha),
+        rival: partidosPorFecha[fecha] || null,
+      });
+    }
+
+    const estados = {};
+    const resumenPorJugador = {};
+    jugadores.forEach((j) => { resumenPorJugador[j.id] = { asistio: 0, falta: 0, justificada: 0, lesionado: 0, sancionado: 0, total: 0 }; });
+    asistencias.forEach((fila) => {
+      const fecha = fila.fecha.toISOString().slice(0, 10);
+      const estado = filaAEstadoCuadricula(fila);
+      if (!estado) return;
+      estados[`${fila.deportista_id}|${fecha}`] = estado;
+      const r = resumenPorJugador[fila.deportista_id];
+      if (r) { r[estado]++; r.total++; }
+    });
+
+    const resumen = Object.fromEntries(
+      Object.entries(resumenPorJugador).map(([deportistaId, r]) => [
+        deportistaId,
+        { ...r, porcentaje: r.total > 0 ? Math.round((r.asistio / r.total) * 100) : null },
+      ])
+    );
+
+    res.json({
+      jugadores: jugadores.map((j) => ({ id: j.id, nombre: j.nombre, apellidos: j.apellidos, dorsal: j.dorsal })),
+      dias,
+      estados,
+      resumen,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al consultar la cuadrícula de asistencia' });
+  }
+});
+
+// PUT /api/sesiones/cuadricula-mensual - marcar la celda de UN jugador en
+// UN día (body: equipoId, temporadaId, fecha, deportistaId, estado).
+// estado puede ser uno de ESTADOS_CUADRICULA o null para dejarlo sin marcar.
+router.put('/cuadricula-mensual', autenticar, async (req, res) => {
+  const { equipoId, temporadaId, fecha, deportistaId, estado } = req.body;
+  if (!equipoId || !temporadaId || !fecha || !deportistaId) {
+    return res.status(400).json({ error: 'equipoId, temporadaId, fecha y deportistaId son obligatorios' });
+  }
+  if (estado !== null && estado !== undefined && !ESTADOS_CUADRICULA.includes(estado)) {
+    return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS_CUADRICULA.join(', ')} (o null)` });
+  }
+  if (!(await puedeGestionarEquipo(req, equipoId))) {
+    return res.status(403).json({ error: 'No tienes permiso para esto' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const sesionId = await buscarOCrearSesionDelDia(client, { equipoId, temporadaId, fecha, usuarioId: req.usuario.id });
+    const fila = estadoAFilaAsistencia(estado);
+    if (!fila) {
+      await client.query('DELETE FROM asistencia WHERE sesion_id = $1 AND deportista_id = $2', [sesionId, deportistaId]);
+    } else {
+      await client.query(
+        `INSERT INTO asistencia (sesion_id, deportista_id, asistio, justificada, estado_especial, registrado_por)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (sesion_id, deportista_id) DO UPDATE SET
+           asistio = EXCLUDED.asistio,
+           justificada = EXCLUDED.justificada,
+           estado_especial = EXCLUDED.estado_especial,
+           registrado_por = EXCLUDED.registrado_por`,
+        [sesionId, deportistaId, fila.asistio, fila.justificada, fila.estadoEspecial, req.usuario.id]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, sesionId });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar la asistencia' });
+  } finally {
+    client.release();
+  }
+});
+
+// PUT /api/sesiones/cuadricula-mensual/marcar-todos - atajo para "todos
+// asistieron" (o cualquier otro estado) de golpe para toda la plantilla
+// un día concreto; luego se puede ir corrigiendo uno a uno con el PUT de
+// arriba (pedido explícito de Sergio: marcar todos y después las
+// excepciones, en vez de jugador a jugador desde cero).
+router.put('/cuadricula-mensual/marcar-todos', autenticar, async (req, res) => {
+  const { equipoId, temporadaId, fecha, estado } = req.body;
+  if (!equipoId || !temporadaId || !fecha) {
+    return res.status(400).json({ error: 'equipoId, temporadaId y fecha son obligatorios' });
+  }
+  if (!ESTADOS_CUADRICULA.includes(estado)) {
+    return res.status(400).json({ error: `estado debe ser uno de: ${ESTADOS_CUADRICULA.join(', ')}` });
+  }
+  if (!(await puedeGestionarEquipo(req, equipoId))) {
+    return res.status(403).json({ error: 'No tienes permiso para esto' });
+  }
+  const fila = estadoAFilaAsistencia(estado);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const sesionId = await buscarOCrearSesionDelDia(client, { equipoId, temporadaId, fecha, usuarioId: req.usuario.id });
+    await client.query(
+      `INSERT INTO asistencia (sesion_id, deportista_id, asistio, justificada, estado_especial, registrado_por)
+       SELECT $1, det.deportista_id, $2, $3, $4, $5
+       FROM deportista_equipo_temporada det
+       WHERE det.equipo_id = $6 AND det.temporada_id = $7
+       ON CONFLICT (sesion_id, deportista_id) DO UPDATE SET
+         asistio = EXCLUDED.asistio,
+         justificada = EXCLUDED.justificada,
+         estado_especial = EXCLUDED.estado_especial,
+         registrado_por = EXCLUDED.registrado_por`,
+      [sesionId, fila.asistio, fila.justificada, fila.estadoEspecial, req.usuario.id, equipoId, temporadaId]
+    );
+    await client.query('COMMIT');
+    res.json({ ok: true, sesionId });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error(err);
+    res.status(500).json({ error: 'Error al marcar a toda la plantilla' });
+  } finally {
+    client.release();
+  }
+});
+
 // PUT /api/sesiones/:id - editar datos, o cancelarla (con motivo).
 router.put('/:id', autenticar, async (req, res) => {
   try {
@@ -446,6 +691,11 @@ router.put('/:id/mi-confirmacion', autenticar, async (req, res) => {
 
 // PUT /api/sesiones/:id/asistencia/:deportistaId - marcar/actualizar la
 // asistencia de un deportista a esa sesión (asistió sí/no, justificada).
+// Nota: esto siempre deja estado_especial a NULL — si el jugador estaba
+// marcado lesionado/sancionado desde la vista de cuadrícula mensual y se
+// toca su asistencia a esta misma sesión desde la tabla de siempre,
+// gana lo último que se haya tocado (deja de estar "lesionado"/"sancionado"
+// y pasa a ser solo asistió/falta/justificada, según lo que se mande aquí).
 router.put('/:id/asistencia/:deportistaId', autenticar, async (req, res) => {
   const { asistio, justificada } = req.body;
   try {
@@ -455,11 +705,12 @@ router.put('/:id/asistencia/:deportistaId', autenticar, async (req, res) => {
       return res.status(403).json({ error: 'No tienes permiso para esto' });
     }
     await pool.query(
-      `INSERT INTO asistencia (sesion_id, deportista_id, asistio, justificada, registrado_por)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO asistencia (sesion_id, deportista_id, asistio, justificada, estado_especial, registrado_por)
+       VALUES ($1, $2, $3, $4, NULL, $5)
        ON CONFLICT (sesion_id, deportista_id) DO UPDATE SET
          asistio = EXCLUDED.asistio,
          justificada = EXCLUDED.justificada,
+         estado_especial = NULL,
          registrado_por = EXCLUDED.registrado_por`,
       [req.params.id, req.params.deportistaId, asistio ?? null, justificada || false, req.usuario.id]
     );
