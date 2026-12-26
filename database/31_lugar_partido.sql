@@ -1,0 +1,11 @@
+-- =====================================================================
+-- NUBAPP - Lugar y dirección del partido (ampliación de "sede")
+-- =====================================================================
+-- "sede" se añadió en 30_redes_sociales.sql para guardar solo una
+-- localidad corta ("Nuevo Baztán", "Campo Real"...). A partir de ahora se
+-- usa como "lugar y dirección" en texto libre: en los partidos con
+-- enlace RFFM se autorrellena con el nombre del recinto que da la propia
+-- federación (ej. "COLLADO VILLALBA - CIUDAD DEPORTIVA"), y se puede
+-- completar a mano con la calle si se quiere que el cartel la lleve. Se
+-- ensancha la columna para que quepa ese texto más largo.
+ALTER TABLE partidos ALTER COLUMN sede TYPE VARCHAR(255);
