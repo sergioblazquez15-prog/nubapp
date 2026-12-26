@@ -13,6 +13,7 @@ import Metodologia from './pages/Metodologia';
 import Competiciones from './pages/Competiciones';
 import Asistencia from './pages/Asistencia';
 import Sesiones from './pages/Sesiones';
+import DisenoSesion from './pages/metodologia/DisenoSesion';
 import Amistosos from './pages/Amistosos';
 import PartidosCompeticion from './pages/PartidosCompeticion';
 import InformePartido from './pages/InformePartido';
@@ -125,6 +126,14 @@ export default function App() {
           element={
             <RutaProtegida roles={PERSONAL_TECNICO_Y_MONITOR}>
               <Sesiones />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/sesiones/:id/diseno"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO_Y_MONITOR}>
+              <DisenoSesion />
             </RutaProtegida>
           }
         />

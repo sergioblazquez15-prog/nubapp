@@ -3,6 +3,7 @@
 // personal (entrenador/coordinador/monitor) y se ficha a los deportistas
 // que forman la plantilla esa temporada, con su dorsal y su ficha técnica.
 import { Fragment, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, urlMedia } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { colorEtiqueta } from '../utils/colorEtiqueta';
@@ -1639,6 +1640,11 @@ export function AsistenciaEquipo({ equipoId, temporadaId, puedeGestionar }) {
                       >
                         {sesionAbiertaId === s.id ? 'Cerrar' : 'Asistencia'}
                       </button>
+                      {!s.esRecuperacion && (
+                        <Link to={`/sesiones/${s.id}/diseno`} className="boton-lesion" style={{ textDecoration: 'none' }}>
+                          🗒️ Diseñar
+                        </Link>
+                      )}
                       {puedeGestionar && !s.esRecuperacion && (
                         <button className="boton-lesion" onClick={() => alternarCancelada(s)}>
                           {s.cancelada ? 'Reactivar' : 'Cancelar clase'}

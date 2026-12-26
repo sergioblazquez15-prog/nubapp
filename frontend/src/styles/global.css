@@ -3023,3 +3023,102 @@ th.asisg-cab-resumen {
 .cls-tabla tr.cls-ascenso td:first-child { box-shadow: inset 3px 0 0 #1f8a4c; }
 .cls-tabla tr.cls-descenso td:first-child { box-shadow: inset 3px 0 0 #b43c3c; }
 .cls-tabla tr.cls-nuestro { background: #faf1d9; }
+
+/* --- Vídeo bajo demanda (banco de ejercicios) ------------------------ */
+.boton-ver-video {
+  background: #16140f; color: #fff; border: none; border-radius: 8px;
+  padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.boton-ver-video:hover { background: #2a2820; }
+.etiqueta-media-ejercicio.video { cursor: pointer; border: none; font: inherit; }
+.modal-video-fondo {
+  position: fixed; inset: 0; background: rgba(10, 9, 6, 0.86); z-index: 1000;
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-video-caja { max-width: 920px; width: 100%; }
+.modal-video-reproductor { width: 100%; max-height: 80vh; border-radius: 10px; background: #000; display: block; }
+.modal-video-cerrar {
+  display: block; margin: 0 0 8px auto; background: transparent; border: 1px solid #fff;
+  color: #fff; border-radius: 7px; padding: 6px 12px; cursor: pointer; font-size: 12px;
+}
+.modal-video-titulo { color: #f4f1e8; margin-top: 10px; font-size: 14px; }
+
+/* --- Pizarra básica (dibujar un esquema nuevo) ----------------------- */
+.pizarra-basica { display: flex; flex-direction: column; gap: 10px; }
+.pizarra-controles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pizarra-colores { display: flex; gap: 6px; }
+.pizarra-color {
+  width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0;
+}
+.pizarra-color.activo { border-color: var(--color-primario); box-shadow: 0 0 0 2px #fff inset; }
+.pizarra-lienzo {
+  width: 100%; max-width: 700px; touch-action: none; border: 1px solid var(--color-borde);
+  border-radius: 10px; cursor: crosshair; display: block;
+}
+
+/* --- Diseño de sesión ------------------------------------------------- */
+.pantalla-diseno-sesion { max-width: 980px; margin: 0 auto; }
+.dsn-conceptos {
+  background: #faf1d9; border: 1px solid #e8d8a8; border-radius: 10px;
+  padding: 12px 16px; margin: 10px 0 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px;
+}
+.dsn-datos-generales, .dsn-tareas {
+  background: #fff; border: 1px solid var(--color-borde); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px;
+}
+.dsn-datos-generales h2, .dsn-cabecera-tareas h2 { font-size: 15px; margin: 0 0 14px; }
+.dsn-grid-generales { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.dsn-grid-generales label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--color-texto-tenue); }
+.dsn-grid-generales textarea { min-height: 90px; font-family: inherit; font-size: 13px; font-weight: 400; color: var(--color-texto); border-radius: 9px; border: 1px solid var(--color-borde); padding: 10px; resize: vertical; }
+.dsn-cabecera-tareas { display: flex; align-items: baseline; justify-content: space-between; }
+.dsn-total-minutos { font-size: 13px; font-weight: 700; color: var(--color-texto-tenue); }
+.dsn-tarea { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--color-borde); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.dsn-tarea-orden { display: flex; flex-direction: column; gap: 2px; }
+.dsn-tarea-orden button { width: 26px; height: 22px; padding: 0; font-size: 10px; }
+.dsn-tarea-datos { flex: 1; min-width: 0; }
+.dsn-tarea-cabecera { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dsn-minutos-input { width: 56px; text-align: center; border-radius: 6px; border: 1px solid var(--color-borde); padding: 4px; font-weight: 700; }
+.dsn-tarea-titulo { font-weight: 700; }
+.dsn-tarea-descripcion { margin: 6px 0 0; }
+.dsn-tarea-imagen { width: 140px; height: 90px; object-fit: cover; border-radius: 8px; flex-shrink: 0; background: #f2f2f0; }
+.dsn-resultado-buscador { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--color-borde); }
+@media (max-width: 800px) {
+  .dsn-grid-generales { grid-template-columns: 1fr; }
+  .dsn-tarea { flex-wrap: wrap; }
+  .dsn-tarea-imagen { width: 100%; height: auto; max-height: 180px; }
+}
+
+/* --- Calendario de planificación (Planificación general) ------------ */
+.cal-concepto-mes { margin-bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
+.cal-concepto-mes label { font-size: 12px; font-weight: 700; color: var(--color-texto-tenue); }
+.cal-concepto-mes textarea {
+  width: 100%; min-height: 54px; border-radius: 9px; border: 1px solid var(--color-borde);
+  padding: 10px; font-family: inherit; font-size: 13px; resize: vertical;
+}
+.cal-cuadricula { border: 1px solid var(--color-borde); border-radius: 12px; overflow: hidden; background: #fff; }
+.cal-fila-cabecera { display: grid; grid-template-columns: repeat(7, 1fr); background: #16140f; }
+.cal-cabecera-dia { color: #fff; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 8px 6px; text-align: center; }
+.cal-semana { border-top: 1px solid var(--color-borde); }
+.cal-banner-semana { background: #faf1d9; border-bottom: 1px solid #e8d8a8; padding: 4px 8px; }
+.cal-banner-semana input {
+  width: 100%; border: none; background: transparent; font-size: 12px; font-weight: 600; color: #8a6d14;
+}
+.cal-banner-semana input:focus { outline: none; background: #fff; border-radius: 4px; }
+.cal-fila-dias { display: grid; grid-template-columns: repeat(7, 1fr); min-height: 90px; }
+.cal-celda-dia { border-right: 1px solid var(--color-borde); padding: 6px; display: flex; flex-direction: column; gap: 3px; min-height: 90px; }
+.cal-celda-dia:last-child { border-right: none; }
+.cal-celda-dia.fuera-de-mes { background: #fafafa; opacity: 0.55; }
+.cal-numero-dia { font-size: 11px; font-weight: 700; color: var(--color-texto-tenue); }
+.cal-chip-sesion {
+  font-size: 10px; text-align: left; background: var(--color-primario); color: #fff; border: none;
+  border-radius: 5px; padding: 2px 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cal-boton-anadir {
+  font-size: 10px; text-align: left; background: transparent; color: var(--color-texto-tenue);
+  border: 1px dashed var(--color-borde); border-radius: 5px; padding: 2px 6px; cursor: pointer; margin-top: auto;
+}
+.cal-boton-anadir:hover { border-color: var(--color-primario); color: var(--color-primario); }
+@media (max-width: 720px) {
+  .cal-cabecera-dia { font-size: 9px; padding: 6px 2px; }
+  .cal-celda-dia { min-height: 60px; padding: 4px; }
+  .cal-chip-sesion, .cal-boton-anadir { font-size: 9px; }
+}

@@ -12,20 +12,7 @@ import { api, urlMedia } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { colorEtiqueta } from '../utils/colorEtiqueta';
 import { BotonInforme, CabeceraInforme } from '../components/Informe';
-
-const NATURALEZAS = ['Activación', 'Técnica', 'Táctica', 'Preparación física', 'Vuelta a la calma'];
-const TIPOLOGIAS_SUGERIDAS = [
-  'Pase', 'Control', 'Conducción', 'Tiro', 'Acciones defensivas', 'Coordinación', 'Movilidad',
-  'Juego colectivo', 'Juego de posición', 'Juego interior', 'Posesión y progresión', 'Progresión',
-  'Progresión por dentro', 'Progresión y finalización', 'Finalización', 'Salida de balón',
-  'Presión', 'Presión alta', 'Presión tras pérdida', 'Transiciones', 'Contraataque', 'Repliegue',
-  'Bloque medio', 'Defensa organizada', 'Defensa del área', 'Amplitud', 'Amplitud y profundidad',
-  'Cambio de orientación', 'Ataque por banda', 'Velocidad', 'Velocidad máxima', 'Velocidad con balón',
-  'Velocidad de reacción', 'Velocidad y agilidad', 'Velocidad de juego', 'Agilidad', 'Agilidad con balón',
-  'Cambio de dirección', 'Fuerza', 'Fuerza-velocidad', 'Potencia', 'Potencia con balón', 'Pliometría',
-  'Resistencia', 'Resistencia específica', 'Core', 'Prevención de lesiones', 'Coordinación con balón',
-  'Flexibilidad', 'Precisión', 'Recuperación activa', 'Relajación',
-];
+import { NATURALEZAS, TIPOLOGIAS_SUGERIDAS } from '../utils/catalogoEjercicios';
 
 export default function Ejercicios() {
   const { tieneRol } = useAuth();
@@ -228,9 +215,6 @@ export default function Ejercicios() {
                   <img src={urlMedia(e.imagenUrl)} alt="" className="miniatura-esquema-ejercicio" />
                 </button>
               )}
-              {e.videoUrl && (
-                <video className="video-tarjeta-ejercicio" controls preload="metadata" src={urlMedia(e.videoUrl)} />
-              )}
               {(e.pdfUrl || e.videoUrl || e.imagenUrl) && (
                 <div className="etiquetas-media-ejercicio">
                   {e.pdfUrl && (
@@ -241,7 +225,12 @@ export default function Ejercicios() {
                       📄 Ficha PDF
                     </a>
                   )}
-                  {e.videoUrl && <span className="etiqueta-media-ejercicio video">🎥 Vídeo</span>}
+                  {e.videoUrl && (
+                    <BotonVerVideo
+                      videoUrl={e.videoUrl} titulo={e.titulo}
+                      className="etiqueta-media-ejercicio video" etiqueta="🎥 Vídeo"
+                    />
+                  )}
                   {e.imagenUrl && <span className="etiqueta-media-ejercicio esquema">📐 Esquema</span>}
                 </div>
               )}
@@ -582,7 +571,10 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
       {ejercicio.videoUrl && (
         <div className="bloque-ficha">
           <h2>🎥 Vídeo</h2>
-          <video className="video-ejercicio-detalle" controls preload="metadata" src={urlMedia(ejercicio.videoUrl)} />
+          <p className="nota" style={{ marginBottom: 10 }}>
+            El vídeo no se carga hasta que pulsas el botón, para no ralentizar la ficha.
+          </p>
+          <BotonVerVideo videoUrl={ejercicio.videoUrl} titulo={ejercicio.titulo} className="boton-ver-video" etiqueta="▶ Ver vídeo" />
         </div>
       )}
 
@@ -623,6 +615,37 @@ function DetalleEjercicio({ ejercicioId, onVolver, onEliminar }) {
       )}
       <FormularioVideo onAnadir={anadirVideo} />
     </div>
+  );
+}
+
+// Vídeo bajo demanda: con 350 ejercicios en el banco, tener un <video> de
+// cada uno cargado a la vez (como se hizo antes) satura la red y ralentiza
+// la app entera — el propio navegador pide los metadatos de cada vídeo en
+// cuanto aparece en pantalla, aunque no se reproduzca. Este botón no monta
+// el reproductor hasta que se pulsa, así que nunca hay más de un vídeo
+// cargado a la vez (uno por ficha abierta). La imagen del esquema y la
+// ficha en PDF, al ser ligeras, se siguen viendo directamente.
+function BotonVerVideo({ videoUrl, titulo, className = 'boton-ver-video', etiqueta = '🎥 Ver vídeo' }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!videoUrl) return null;
+  return (
+    <>
+      <button
+        type="button" className={className}
+        onClick={(ev) => { ev.stopPropagation(); setAbierto(true); }}
+      >
+        {etiqueta}
+      </button>
+      {abierto && (
+        <div className="modal-video-fondo" onClick={() => setAbierto(false)}>
+          <div className="modal-video-caja" onClick={(ev) => ev.stopPropagation()}>
+            <button type="button" className="modal-video-cerrar" onClick={() => setAbierto(false)}>✕ Cerrar</button>
+            <video className="modal-video-reproductor" controls autoPlay src={urlMedia(videoUrl)} />
+            {titulo && <p className="modal-video-titulo">{titulo}</p>}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
