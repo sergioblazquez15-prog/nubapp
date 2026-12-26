@@ -49,6 +49,12 @@ function filaAPartido(fila) {
     posesionActual: fila.posesion_actual,
     minutoActual: calcularMinutoActual(fila),
     comentarioCierre: fila.comentario_cierre,
+    formatoJugadores: fila.formato_jugadores,
+    formacion: fila.formacion,
+    alineacionSlots: fila.alineacion_slots,
+    puntosDestacados: fila.puntos_destacados,
+    puntosMejorar: fila.puntos_mejorar,
+    observacionesEntrenador: fila.observaciones_entrenador,
   };
 }
 
@@ -78,8 +84,20 @@ function filaAConvocado(fila) {
     apellidos: fila.apellidos,
     dorsal: fila.dorsal,
     titular: fila.titular,
+    valoracion: fila.valoracion,
     equipoOrigenId: fila.equipo_origen_id,
     equipoOrigenNombre: fila.equipo_origen_nombre,
+  };
+}
+
+function filaANoConvocado(fila) {
+  return {
+    id: fila.id,
+    deportistaId: fila.deportista_id,
+    nombre: fila.nombre,
+    apellidos: fila.apellidos,
+    motivo: fila.motivo,
+    motivoTexto: fila.motivo_texto,
   };
 }
 
@@ -188,7 +206,7 @@ router.get('/', autenticar, async (req, res) => {
     const marcadorDeportista = parametros.length;
     try {
       const { rows } = await pool.query(
-        `SELECT p.*, c.nombre AS competicion_nombre, e.nombre AS equipo_nombre,
+        `SELECT p.*, c.nombre AS competicion_nombre, c.tipo AS competicion_tipo, e.nombre AS equipo_nombre,
                 pc.confirmacion_previa, pc.motivo, pc.motivo_texto
          FROM partidos p
          LEFT JOIN competiciones c ON c.id = p.competicion_id
@@ -204,6 +222,7 @@ router.get('/', autenticar, async (req, res) => {
       res.json(rows.map((f) => ({
         ...filaAPartido(f),
         equipoNombre: f.equipo_nombre,
+        competicionTipo: f.competicion_tipo,
         confirmacionPrevia: f.confirmacion_previa || 'pendiente',
         motivo: f.motivo,
         motivoTexto: f.motivo_texto,
@@ -233,7 +252,7 @@ router.get('/', autenticar, async (req, res) => {
   }
   try {
     const { rows } = await pool.query(
-      `SELECT p.*, c.nombre AS competicion_nombre, e.nombre AS equipo_nombre FROM partidos p
+      `SELECT p.*, c.nombre AS competicion_nombre, c.tipo AS competicion_tipo, e.nombre AS equipo_nombre FROM partidos p
        JOIN equipos e ON e.id = p.equipo_id
        JOIN deportes dep ON dep.id = e.deporte_id
        LEFT JOIN competiciones c ON c.id = p.competicion_id
@@ -244,7 +263,7 @@ router.get('/', autenticar, async (req, res) => {
                 p.hora ASC NULLS LAST`,
       parametros
     );
-    res.json(rows.map((f) => ({ ...filaAPartido(f), equipoNombre: f.equipo_nombre })));
+    res.json(rows.map((f) => ({ ...filaAPartido(f), equipoNombre: f.equipo_nombre, competicionTipo: f.competicion_tipo })));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al consultar los partidos' });
@@ -253,25 +272,60 @@ router.get('/', autenticar, async (req, res) => {
 
 // GET /api/partidos/estadisticas?equipoId=&temporadaId= - jugados,
 // ganados/empatados/perdidos y goles/puntos a favor y en contra.
+// GET /api/partidos/estadisticas?equipoId=&temporadaId=&tipo=total|amistosos|competicion
+// tipo por defecto es "competicion" (así lo pidió Sergio: por defecto se
+// ven las de competición). "amistosos" son los partidos sin competición
+// asociada o cuya competición es de tipo "amistoso"; el resto cuenta como
+// "competicion". Las tarjetas salen de los mismos eventos que alimentan
+// las estadísticas del jugador (partidos_eventos) — nada nuevo ahí.
 router.get('/estadisticas', autenticar, async (req, res) => {
   const { equipoId, temporadaId } = req.query;
+  const tipo = ['total', 'amistosos', 'competicion'].includes(req.query.tipo) ? req.query.tipo : 'competicion';
   if (!equipoId || !temporadaId) return res.status(400).json({ error: 'equipoId y temporadaId son obligatorios' });
   if (!(await puedeVerEquipo(req, equipoId))) {
     return res.status(403).json({ error: 'No tienes permiso para esto' });
   }
+  let condicionTipo = '';
+  if (tipo === 'amistosos') condicionTipo = `AND (p.competicion_id IS NULL OR c.tipo = 'amistoso')`;
+  else if (tipo === 'competicion') condicionTipo = `AND p.competicion_id IS NOT NULL AND c.tipo != 'amistoso'`;
   try {
     const { rows } = await pool.query(
-      'SELECT * FROM v_partidos_resumen WHERE equipo_id = $1 AND temporada_id = $2',
+      `SELECT
+         COUNT(*) FILTER (WHERE p.jugado)                                          AS jugados,
+         COUNT(*) FILTER (WHERE p.jugado AND p.resultado_propio > p.resultado_rival) AS ganados,
+         COUNT(*) FILTER (WHERE p.jugado AND p.resultado_propio = p.resultado_rival) AS empatados,
+         COUNT(*) FILTER (WHERE p.jugado AND p.resultado_propio < p.resultado_rival) AS perdidos,
+         COALESCE(SUM(p.resultado_propio) FILTER (WHERE p.jugado), 0)               AS favor,
+         COALESCE(SUM(p.resultado_rival) FILTER (WHERE p.jugado), 0)                AS contra,
+         (SELECT COUNT(*) FROM partidos_eventos pe JOIN partidos p2 ON p2.id = pe.partido_id
+            LEFT JOIN competiciones c2 ON c2.id = p2.competicion_id
+            WHERE p2.equipo_id = p.equipo_id AND p2.temporada_id = p.temporada_id
+              AND pe.tipo = 'tarjeta_amarilla_propio'
+              ${condicionTipo.replace(/p\./g, 'p2.').replace(/c\./g, 'c2.')}
+         ) AS amarillas,
+         (SELECT COUNT(*) FROM partidos_eventos pe JOIN partidos p2 ON p2.id = pe.partido_id
+            LEFT JOIN competiciones c2 ON c2.id = p2.competicion_id
+            WHERE p2.equipo_id = p.equipo_id AND p2.temporada_id = p.temporada_id
+              AND pe.tipo = 'tarjeta_roja_propio'
+              ${condicionTipo.replace(/p\./g, 'p2.').replace(/c\./g, 'c2.')}
+         ) AS rojas
+       FROM partidos p
+       LEFT JOIN competiciones c ON c.id = p.competicion_id
+       WHERE p.equipo_id = $1 AND p.temporada_id = $2 ${condicionTipo}
+       GROUP BY p.equipo_id, p.temporada_id`,
       [equipoId, temporadaId]
     );
-    const r = rows[0] || { jugados: 0, ganados: 0, empatados: 0, perdidos: 0, favor: 0, contra: 0 };
+    const r = rows[0] || { jugados: 0, ganados: 0, empatados: 0, perdidos: 0, favor: 0, contra: 0, amarillas: 0, rojas: 0 };
     res.json({
+      tipo,
       jugados: Number(r.jugados),
       ganados: Number(r.ganados),
       empatados: Number(r.empatados),
       perdidos: Number(r.perdidos),
       favor: Number(r.favor),
       contra: Number(r.contra),
+      amarillas: Number(r.amarillas || 0),
+      rojas: Number(r.rojas || 0),
     });
   } catch (err) {
     console.error(err);
@@ -516,6 +570,144 @@ router.put('/:id/alineacion', autenticar, async (req, res) => {
     res.status(500).json({ error: 'Error al guardar la convocatoria' });
   } finally {
     cliente.release();
+  }
+});
+
+// --- Informe de partido ------------------------------------------------
+// Todo lo de aquí abajo es para el informe visual de partido (convocatoria
+// hasta 25 con los no convocados y su motivo, formación/estructura usada,
+// valoración 1-10 por jugador y el análisis del entrenador). Los goles y
+// tarjetas del informe reutilizan POST/DELETE /:id/eventos, que ya existían
+// para el Directo — no hace falta nada nuevo para eso.
+
+const MOTIVOS_NO_CONVOCADO = ['lesion', 'sancion', 'enfermo', 'decision_tecnica', 'otro'];
+
+// GET /api/partidos/:id/no-convocados
+router.get('/:id/no-convocados', autenticar, async (req, res) => {
+  try {
+    const { rows: partido } = await pool.query('SELECT equipo_id FROM partidos WHERE id = $1', [req.params.id]);
+    if (!partido[0]) return res.status(404).json({ error: 'Partido no encontrado' });
+    if (!(await puedeVerEquipo(req, partido[0].equipo_id))) {
+      return res.status(403).json({ error: 'No tienes permiso para esto' });
+    }
+    const { rows } = await pool.query(
+      `SELECT pnc.*, d.nombre, d.apellidos
+       FROM partidos_no_convocados pnc
+       JOIN deportistas d ON d.id = pnc.deportista_id
+       WHERE pnc.partido_id = $1
+       ORDER BY d.apellidos`,
+      [req.params.id]
+    );
+    res.json(rows.map(filaANoConvocado));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al consultar los no convocados' });
+  }
+});
+
+// PUT /api/partidos/:id/no-convocados - sustituye la lista completa.
+// body: { noConvocados: [{ deportistaId, motivo, motivoTexto }, ...] }
+router.put('/:id/no-convocados', autenticar, async (req, res) => {
+  const { noConvocados } = req.body;
+  if (!Array.isArray(noConvocados)) return res.status(400).json({ error: 'noConvocados debe ser una lista' });
+  const cliente = await pool.connect();
+  try {
+    await partidoYPermisoGestion(req, req.params.id);
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM partidos_no_convocados WHERE partido_id = $1', [req.params.id]);
+    for (const j of noConvocados) {
+      if (!j.deportistaId) continue;
+      const motivo = MOTIVOS_NO_CONVOCADO.includes(j.motivo) ? j.motivo : 'decision_tecnica';
+      await cliente.query(
+        `INSERT INTO partidos_no_convocados (partido_id, deportista_id, motivo, motivo_texto)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (partido_id, deportista_id) DO UPDATE SET motivo = $3, motivo_texto = $4`,
+        [req.params.id, j.deportistaId, motivo, motivo === 'otro' ? (j.motivoTexto || null) : null]
+      );
+    }
+    await cliente.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await cliente.query('ROLLBACK');
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar los no convocados' });
+  } finally {
+    cliente.release();
+  }
+});
+
+// PUT /api/partidos/:id/valoraciones - valoración 1-10 de jugadores ya
+// convocados (no crea convocatoria nueva: si alguien no está convocado
+// todavía, su valoración se ignora en silencio).
+// body: { valoraciones: [{ deportistaId, valoracion }, ...] }
+router.put('/:id/valoraciones', autenticar, async (req, res) => {
+  const { valoraciones } = req.body;
+  if (!Array.isArray(valoraciones)) return res.status(400).json({ error: 'valoraciones debe ser una lista' });
+  try {
+    await partidoYPermisoGestion(req, req.params.id);
+    for (const v of valoraciones) {
+      if (!v.deportistaId) continue;
+      const valor = v.valoracion == null ? null : Math.max(1, Math.min(10, Number(v.valoracion) || 0)) || null;
+      await pool.query(
+        'UPDATE partidos_alineacion SET valoracion = $1 WHERE partido_id = $2 AND deportista_id = $3',
+        [valor, req.params.id, v.deportistaId]
+      );
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar las valoraciones' });
+  }
+});
+
+// PUT /api/partidos/:id/formacion - estructura/formación usada y quién
+// ocupa cada puesto. body: { formatoJugadores, formacion, alineacionSlots }
+// alineacionSlots es un array ordenado de deportistaId|null (portero
+// primero), tal y como lo genera el campo visual en el frontend.
+router.put('/:id/formacion', autenticar, async (req, res) => {
+  const { formatoJugadores, formacion, alineacionSlots } = req.body;
+  if (formatoJugadores != null && ![7, 8, 11].includes(Number(formatoJugadores))) {
+    return res.status(400).json({ error: 'formatoJugadores debe ser 7, 8 u 11' });
+  }
+  try {
+    await partidoYPermisoGestion(req, req.params.id);
+    await pool.query(
+      `UPDATE partidos SET
+         formato_jugadores = $1,
+         formacion = $2,
+         alineacion_slots = $3
+       WHERE id = $4`,
+      [formatoJugadores || null, formacion || null, JSON.stringify(alineacionSlots || []), req.params.id]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar la formación' });
+  }
+});
+
+// PUT /api/partidos/:id/analisis - puntos destacados/a mejorar y
+// observaciones del entrenador (el análisis del informe de partido).
+router.put('/:id/analisis', autenticar, async (req, res) => {
+  const { puntosDestacados, puntosMejorar, observacionesEntrenador } = req.body;
+  try {
+    await partidoYPermisoGestion(req, req.params.id);
+    await pool.query(
+      `UPDATE partidos SET
+         puntos_destacados = $1,
+         puntos_mejorar = $2,
+         observaciones_entrenador = $3
+       WHERE id = $4`,
+      [puntosDestacados || null, puntosMejorar || null, observacionesEntrenador || null, req.params.id]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar el análisis' });
   }
 });
 

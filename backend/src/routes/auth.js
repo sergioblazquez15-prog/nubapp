@@ -5,6 +5,7 @@ const router = express.Router();
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { perfilesDeUsuario } = require('../utils/perfilesFamiliares');
 
 const JWT_EXPIRACION = '12h';
 
@@ -20,14 +21,12 @@ router.post('/login', async (req, res) => {
     const { rows } = await pool.query(
       `SELECT u.id, u.email, u.password_hash, u.nombre_completo, u.inactivo,
               u.debe_cambiar_contrasena,
-              d.id AS deportista_id,
               COALESCE(array_agg(r.nombre) FILTER (WHERE r.nombre IS NOT NULL), '{}') AS roles
        FROM usuarios u
        LEFT JOIN usuario_roles ur ON ur.usuario_id = u.id
        LEFT JOIN roles r ON r.id = ur.rol_id
-       LEFT JOIN deportistas d ON d.usuario_id = u.id
        WHERE u.email = $1
-       GROUP BY u.id, d.id`,
+       GROUP BY u.id`,
       [email.toLowerCase().trim()]
     );
 
@@ -55,6 +54,15 @@ router.post('/login', async (req, res) => {
     pool.query('UPDATE usuarios SET ultimo_acceso = now() WHERE id = $1', [usuario.id])
       .catch(err => console.error('No se pudo actualizar ultimo_acceso:', err));
 
+    // Perfiles de deportista disponibles para este usuario (el suyo
+    // propio y/o el de cada hijo/a del que sea padre o madre - puede
+    // haber varios, ver utils/perfilesFamiliares.js). Por defecto, al
+    // entrar se activa el propio si lo tiene, si no el primero de la
+    // lista; el frontend puede cambiar de perfil más adelante mandando la
+    // cabecera X-Deportista-Id (ver middleware/auth.js).
+    const perfiles = await perfilesDeUsuario(usuario.id);
+    const activo = perfiles.find((p) => p.parentesco === 'titular') || perfiles[0] || null;
+
     res.json({
       token,
       usuario: {
@@ -62,7 +70,9 @@ router.post('/login', async (req, res) => {
         email: usuario.email,
         nombreCompleto: usuario.nombre_completo,
         roles: usuario.roles,
-        deportistaId: usuario.deportista_id,
+        deportistaId: activo ? activo.deportistaId : null,
+        parentesco: activo ? activo.parentesco : null,
+        perfiles,
         debeCambiarContrasena: usuario.debe_cambiar_contrasena,
       },
     });
@@ -73,7 +83,8 @@ router.post('/login', async (req, res) => {
 });
 
 // GET /api/auth/yo - devuelve el usuario autenticado (útil para el frontend
-// al arrancar la sesión con un token guardado)
+// al arrancar la sesión con un token guardado, y para refrescar deportistaId/
+// parentesco tras cambiar de perfil con X-Deportista-Id)
 router.get('/yo', require('../middleware/auth').autenticar, (req, res) => {
   res.json({
     id: req.usuario.id,
@@ -81,6 +92,8 @@ router.get('/yo', require('../middleware/auth').autenticar, (req, res) => {
     nombreCompleto: req.usuario.nombre_completo,
     roles: req.usuario.roles,
     deportistaId: req.usuario.deportistaId,
+    parentesco: req.usuario.parentesco,
+    perfiles: req.usuario.perfiles,
     debeCambiarContrasena: req.usuario.debeCambiarContrasena,
   });
 });

@@ -6,7 +6,7 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../config/db');
 const { autenticar } = require('../middleware/auth');
-const { requiereRol, GESTION_DEPORTIVA } = require('../middleware/permisos');
+const { requiereRol, GESTION_DEPORTIVA, ACCESO_TOTAL_LECTURA } = require('../middleware/permisos');
 
 function filaACompeticion(fila) {
   return {
@@ -109,6 +109,95 @@ router.delete('/:id', autenticar, requiereRol(...GESTION_DEPORTIVA), async (req,
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al eliminar la competición' });
+  }
+});
+
+// --- Clasificación (manual) --------------------------------------------
+
+function filaAClasificacion(fila) {
+  return {
+    id: fila.id,
+    posicion: fila.posicion,
+    equipoNombre: fila.equipo_nombre,
+    esNuestroEquipo: fila.es_nuestro_equipo,
+    pj: fila.pj,
+    pg: fila.pg,
+    pe: fila.pe,
+    pp: fila.pp,
+    gf: fila.gf,
+    gc: fila.gc,
+    tarjetasAmarillas: fila.tarjetas_amarillas,
+    tarjetasRojas: fila.tarjetas_rojas,
+    puntos: fila.puntos,
+    actualizadoEn: fila.actualizado_en,
+  };
+}
+
+async function puedeVerCompeticion(req, competicionId) {
+  const { rows } = await pool.query('SELECT equipo_id FROM competiciones WHERE id = $1', [competicionId]);
+  if (!rows[0]) return null;
+  const { roles, id: usuarioId } = req.usuario;
+  if (roles.some((r) => ACCESO_TOTAL_LECTURA.includes(r))) return rows[0];
+  if (await usuarioEsPersonalDelEquipo(usuarioId, rows[0].equipo_id)) return rows[0];
+  return null;
+}
+
+// GET /api/competiciones/:id/clasificacion
+router.get('/:id/clasificacion', autenticar, async (req, res) => {
+  try {
+    const competicion = await puedeVerCompeticion(req, req.params.id);
+    if (!competicion) return res.status(403).json({ error: 'No tienes permiso para esto' });
+    const { rows } = await pool.query(
+      'SELECT * FROM clasificacion_filas WHERE competicion_id = $1 ORDER BY posicion',
+      [req.params.id]
+    );
+    res.json(rows.map(filaAClasificacion));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al consultar la clasificación' });
+  }
+});
+
+// PUT /api/competiciones/:id/clasificacion - sustituye la tabla entera
+// (así se pega de golpe la clasificación publicada por la RFFM).
+// body: { filas: [{ posicion, equipoNombre, esNuestroEquipo, pj, pg, pe, pp, gf, gc, tarjetasAmarillas, tarjetasRojas, puntos }, ...] }
+router.put('/:id/clasificacion', autenticar, async (req, res) => {
+  const { roles, id: usuarioId } = req.usuario;
+  const { filas } = req.body;
+  if (!Array.isArray(filas)) return res.status(400).json({ error: 'filas debe ser una lista' });
+  if (!roles.some((r) => GESTION_DEPORTIVA.includes(r))) {
+    const competicion = await puedeVerCompeticion(req, req.params.id);
+    if (!competicion || !(await usuarioEsPersonalDelEquipo(usuarioId, competicion.equipo_id))) {
+      return res.status(403).json({ error: 'No tienes permiso para esto' });
+    }
+  }
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM clasificacion_filas WHERE competicion_id = $1', [req.params.id]);
+    let i = 0;
+    for (const f of filas) {
+      i += 1;
+      if (!f.equipoNombre) continue;
+      await cliente.query(
+        `INSERT INTO clasificacion_filas
+           (competicion_id, posicion, equipo_nombre, es_nuestro_equipo, pj, pg, pe, pp, gf, gc, tarjetas_amarillas, tarjetas_rojas, puntos)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          req.params.id, f.posicion ?? i, f.equipoNombre, !!f.esNuestroEquipo,
+          f.pj || 0, f.pg || 0, f.pe || 0, f.pp || 0, f.gf || 0, f.gc || 0,
+          f.tarjetasAmarillas || 0, f.tarjetasRojas || 0, f.puntos || 0,
+        ]
+      );
+    }
+    await cliente.query('COMMIT');
+    res.json({ ok: true });
+  } catch (err) {
+    await cliente.query('ROLLBACK');
+    console.error(err);
+    res.status(500).json({ error: 'Error al guardar la clasificación' });
+  } finally {
+    cliente.release();
   }
 });
 
