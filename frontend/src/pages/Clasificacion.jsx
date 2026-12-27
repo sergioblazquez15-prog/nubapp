@@ -1,9 +1,14 @@
 // Clasificación — tabla de la liga/competición completa (todos los
-// equipos, no solo el nuestro). No existe ninguna fuente automática
-// fiable con los datos de TODOS los equipos (el importador de
-// calendario de la RFFM solo trae los partidos del propio club), así
-// que dirección deportiva pega/edita la tabla a mano cuando la RFFM
-// publica una actualización — se guarda de golpe con "Guardar cambios".
+// equipos, no solo el nuestro). Se actualiza SOLA desde la RFFM, igual
+// que los resultados de "Partidos de competición": en cuanto el equipo
+// tiene guardada su URL de calendario de rffm.es, la clasificación se
+// trae de la página de clasificaciones de ese mismo grupo (misma URL,
+// solo cambia el final de la ruta) cada vez que se importa/sincroniza el
+// calendario — manualmente o en la sincronización automática de cada
+// pocas horas. El botón "🔄 Actualizar ahora" de aquí abajo permite
+// refrescar solo esta competición sin tener que ir a "Partidos de
+// competición". Aun así se deja la edición manual como respaldo, por si
+// un equipo no tiene URL de RFFM guardada o la RFFM cambia de formato.
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -32,6 +37,8 @@ export default function Clasificacion() {
   const [guardando, setGuardando] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  const [sincronizando, setSincronizando] = useState(false);
+  const [avisoSincronizacion, setAvisoSincronizacion] = useState('');
 
   useEffect(() => {
     api.get('/temporadas').then((lista) => {
@@ -100,6 +107,7 @@ export default function Clasificacion() {
 
   useEffect(() => {
     cargarClasificacion();
+    setAvisoSincronizacion('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [competicionId]);
 
@@ -113,6 +121,20 @@ export default function Clasificacion() {
 
   function quitarFila(indice) {
     setFilas((prev) => prev.filter((_, i) => i !== indice));
+  }
+
+  async function sincronizarAhora() {
+    setSincronizando(true);
+    setAvisoSincronizacion('');
+    try {
+      const resultado = await api.post(`/competiciones/${competicionId}/clasificacion/sincronizar`, {});
+      setAvisoSincronizacion(`✓ Clasificación actualizada desde la RFFM (${resultado.filas} equipos).`);
+      cargarClasificacion();
+    } catch (err) {
+      setAvisoSincronizacion(`✕ ${err.message}`);
+    } finally {
+      setSincronizando(false);
+    }
   }
 
   async function guardar() {
@@ -138,6 +160,7 @@ export default function Clasificacion() {
 
   const nEquipos = filas.length;
   const competicionActual = competiciones.find((c) => c.id === competicionId);
+  const ultimaActualizacion = filas.reduce((max, f) => (f.actualizadoEn && (!max || f.actualizadoEn > max) ? f.actualizadoEn : max), null);
 
   return (
     <div className="pantalla-clasificacion">
@@ -170,7 +193,12 @@ export default function Clasificacion() {
       ) : (
         <div className="cls-seccion">
           <div className="cls-cabecera-tabla">
-            <span>{competicionActual?.nombre} <span className="nota">· {nEquipos} equipos</span></span>
+            <span>
+              {competicionActual?.nombre} <span className="nota">· {nEquipos} equipos</span>
+              {ultimaActualizacion && (
+                <span className="nota"> · actualizado {new Date(ultimaActualizacion).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+              )}
+            </span>
             {puedeGestionar && (
               editando ? (
                 <span style={{ display: 'flex', gap: 8 }}>
@@ -179,10 +207,16 @@ export default function Clasificacion() {
                   <button onClick={() => { setEditando(false); cargarClasificacion(); }} disabled={guardando}>Cancelar</button>
                 </span>
               ) : (
-                <button onClick={() => setEditando(true)}>✎ Editar clasificación</button>
+                <span style={{ display: 'flex', gap: 8 }}>
+                  <button onClick={sincronizarAhora} disabled={sincronizando}>
+                    {sincronizando ? 'Actualizando…' : '🔄 Actualizar desde RFFM'}
+                  </button>
+                  <button onClick={() => setEditando(true)}>✎ Editar a mano</button>
+                </span>
               )
             )}
           </div>
+          {avisoSincronizacion && <p className="nota" style={{ marginTop: 4 }}>{avisoSincronizacion}</p>}
 
           <div style={{ overflowX: 'auto' }}>
             <table className="cls-tabla">
@@ -239,7 +273,9 @@ export default function Clasificacion() {
             </table>
           </div>
           <p className="nota" style={{ marginTop: 10 }}>
-            Clasificación de entrada manual: pégala o edítala aquí cada vez que la RFFM publique una actualización.
+            Se actualiza sola desde la RFFM (igual que los resultados de Partidos de competición) cada vez que se
+            sincroniza el calendario, o pulsando "🔄 Actualizar desde RFFM" aquí arriba. "✎ Editar a mano" se deja
+            como respaldo, por si este equipo no tiene URL de RFFM guardada o la RFFM cambia de formato.
           </p>
         </div>
       )}

@@ -209,6 +209,7 @@ export default function Partidos({ filtroTipo } = {}) {
               <li key={r.equipoId} className={r.ok ? '' : 'texto-peligro'}>
                 {r.equipoNombre}: {r.ok
                   ? `${r.partidosCreados} nuevos · ${r.partidosActualizados} actualizados${r.partidosEliminados > 0 ? ` · ${r.partidosEliminados} eliminados` : ''}`
+                    + (r.clasificacionActualizada ? ' · clasificación al día' : ` · clasificación: ${r.clasificacionError}`)
                   : r.error}
               </li>
             ))}
@@ -590,6 +591,11 @@ function ImportarCalendarioRFFM({ equipos, equipoInicialId, temporadaId, onImpor
               Revisa que "Nombre del club en la RFFM" esté escrito tal cual aparece allí.
             </p>
           )}
+          <p style={{ margin: '6px 0 0' }}>
+            {resultado.clasificacionActualizada
+              ? `✓ Clasificación actualizada también (${resultado.clasificacionFilas} equipos) — se puede ver en Clasificación.`
+              : `La clasificación no se ha podido actualizar: ${resultado.clasificacionError}`}
+          </p>
         </div>
       )}
       <button type="submit" disabled={enviando || !equipoId}>{enviando ? 'Importando…' : 'Importar calendario'}</button>
