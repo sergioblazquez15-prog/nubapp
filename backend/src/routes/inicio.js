@@ -34,7 +34,8 @@ router.get('/resumen', autenticar, async (req, res) => {
       WHERE det.deportista_id = d.id AND ep.usuario_id = $${paramsDep.push(usuarioId)}
     )`;
     const { rows: deportistas } = await pool.query(
-      `SELECT d.id, d.nombre, d.apellidos, d.fecha_nacimiento, d.lesionado, d.lesion_detalle
+      `SELECT d.id, d.nombre, d.apellidos, d.fecha_nacimiento, d.lesionado, d.lesion_detalle,
+         d.lesion_fecha_alta_prevista
        FROM deportistas d
        WHERE d.inactivo = FALSE ${filtroDep}`,
       paramsDep
@@ -58,7 +59,13 @@ router.get('/resumen', autenticar, async (req, res) => {
 
     const lesionados = deportistas
       .filter((d) => d.lesionado)
-      .map((d) => ({ deportistaId: d.id, nombre: d.nombre, apellidos: d.apellidos, detalle: d.lesion_detalle }));
+      .map((d) => ({
+        deportistaId: d.id,
+        nombre: d.nombre,
+        apellidos: d.apellidos,
+        detalle: d.lesion_detalle,
+        fechaAltaPrevista: d.lesion_fecha_alta_prevista,
+      }));
 
     // ---- equipos visibles (resultados, próximo partido y faltas):
     // administrador y dirección deportiva ven todos; el resto solo los

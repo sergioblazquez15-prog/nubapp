@@ -139,7 +139,9 @@ router.get('/:id', autenticar, async (req, res) => {
     const { rows: deportistas } = await pool.query(
       `SELECT det.id AS "detId", det.dorsal, d.id, d.nombre, d.apellidos,
          d.nombre_deportivo AS "nombreDeportivo", d.numero_socio AS "numeroSocio",
-         d.lesionado, d.inactivo, d.foto_url AS "fotoUrl",
+         d.lesionado, d.lesion_detalle AS "lesionDetalle",
+         d.lesion_fecha_alta_prevista AS "lesionFechaAltaPrevista",
+         d.inactivo, d.foto_url AS "fotoUrl",
          d.fecha_nacimiento AS "fechaNacimiento", d.altura_cm AS "alturaCm", d.peso_kg AS "pesoKg",
          d.nacionalidad,
          ft.id AS "fichaTecnicaId", ft.lateralidad, ft.genero,

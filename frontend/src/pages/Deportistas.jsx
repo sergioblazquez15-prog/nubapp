@@ -690,6 +690,11 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
     cargarTodo();
   }
 
+  async function guardarLesion(datos) {
+    await api.put(`/deportistas/${deportistaId}/lesion`, datos);
+    cargarTodo();
+  }
+
   if (cargando) return <p className="cargando">Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
   if (!deportista) return null;
@@ -789,6 +794,7 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
                     equipoNombre={ft.equipoNombre}
                     categoria={ft.categoria}
                     onGuardar={(datos) => guardarFichaTecnica(ft.equipoId, datos)}
+                    onGuardarLesion={guardarLesion}
                   />
                 ) : (
                   <TarjetaInformeJugador
