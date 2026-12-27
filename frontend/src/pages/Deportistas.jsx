@@ -16,6 +16,7 @@ import { BotonInforme, CabeceraInforme } from '../components/Informe';
 import { TarjetaInformeJugador, FormularioInformeJugador } from '../components/FichaInformeJugador';
 import { CalendarioDeportista } from '../components/CalendarioDeportista';
 import ImportarPlantillaExcel from '../components/ImportarPlantillaExcel';
+import { BloqueLesiones } from '../components/Lesiones';
 
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
 
@@ -99,16 +100,6 @@ export default function Deportistas() {
 
   function actualizarFiltro(campo, valor) {
     setFiltros((actuales) => ({ ...actuales, [campo]: valor }));
-  }
-
-  async function alternarLesion(deportista) {
-    const lesionado = !deportista.lesionado;
-    let lesionDetalle;
-    if (lesionado) {
-      lesionDetalle = prompt('¿Qué lesión tiene? (opcional)') || undefined;
-    }
-    await api.put(`/deportistas/${deportista.id}/lesion`, { lesionado, lesionDetalle });
-    cargarDeportistas();
   }
 
   async function guardarDeportes(deportistaId, deporteIds) {
@@ -219,7 +210,6 @@ export default function Deportistas() {
               puedeGestionar={puedeGestionar}
               deportesDisponibles={deportesDisponibles}
               onGuardarDeportes={(ids) => guardarDeportes(d.id, ids)}
-              onAlternarLesion={() => alternarLesion(d)}
               onDarDeBaja={() => darDeBaja(d.id)}
               onDarDeAlta={() => darDeAlta(d.id)}
               onVerFicha={() => setDeportistaAbiertoId(d.id)}
@@ -231,7 +221,7 @@ export default function Deportistas() {
   );
 }
 
-function TarjetaDeportista({ deportista: d, puedeGestionar, deportesDisponibles, onGuardarDeportes, onAlternarLesion, onDarDeBaja, onDarDeAlta, onVerFicha }) {
+function TarjetaDeportista({ deportista: d, puedeGestionar, deportesDisponibles, onGuardarDeportes, onDarDeBaja, onDarDeAlta, onVerFicha }) {
   const [editandoDeportes, setEditandoDeportes] = useState(false);
   const [seleccionados, setSeleccionados] = useState(d.deportes.map((dep) => dep.id));
 
@@ -299,7 +289,8 @@ function TarjetaDeportista({ deportista: d, puedeGestionar, deportesDisponibles,
 
       <button
         className={`boton-lesion boton-ancho ${d.lesionado ? 'boton-lesion-activa' : ''}`}
-        onClick={onAlternarLesion}
+        onClick={onVerFicha}
+        title="Ver histórico de lesiones en su ficha"
       >
         {d.lesionado ? `🩹 Lesionado${d.lesionDetalle ? `: ${d.lesionDetalle}` : ''}` : 'Sin lesión'}
       </button>
@@ -625,6 +616,7 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
   const [deportista, setDeportista] = useState(null);
   const [historial, setHistorial] = useState([]);
   const [fichaTecnica, setFichaTecnica] = useState([]);
+  const [lesiones, setLesiones] = useState([]);
   const [equipoEditandoId, setEquipoEditandoId] = useState(null);
   const [equipoImprimiendoId, setEquipoImprimiendoId] = useState(null);
   const [deportesDisponibles, setDeportesDisponibles] = useState([]);
@@ -641,14 +633,16 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
   async function cargarTodo() {
     setCargando(true);
     try {
-      const [datos, periodos, ficha] = await Promise.all([
+      const [datos, periodos, ficha, lesionesDatos] = await Promise.all([
         api.get(`/deportistas/${deportistaId}`),
         api.get(`/deportistas/${deportistaId}/historial-deportes`),
         api.get(`/deportistas/${deportistaId}/ficha-tecnica`).catch(() => []),
+        api.get(`/lesiones/historico-de/${deportistaId}`).catch(() => []),
       ]);
       setDeportista(datos);
       setHistorial(periodos);
       setFichaTecnica(ficha);
+      setLesiones(lesionesDatos);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -690,8 +684,24 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
     cargarTodo();
   }
 
-  async function guardarLesion(datos) {
-    await api.put(`/deportistas/${deportistaId}/lesion`, datos);
+  async function crearLesion(datos) {
+    await api.post('/lesiones', { ...datos, deportistaId });
+    cargarTodo();
+  }
+
+  async function anadirNotaLesion(lesionId, texto) {
+    await api.post(`/lesiones/${lesionId}/notas`, { texto });
+    cargarTodo();
+  }
+
+  async function darAltaLesion(lesionId, fechaAlta) {
+    await api.put(`/lesiones/${lesionId}/alta`, { fechaAlta });
+    cargarTodo();
+  }
+
+  async function eliminarLesion(lesionId) {
+    if (!confirm('¿Eliminar este registro de lesión? No se puede deshacer.')) return;
+    await api.delete(`/lesiones/${lesionId}`);
     cargarTodo();
   }
 
@@ -767,6 +777,19 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
         )}
       </div>
 
+      <div className="bloque-ficha">
+        <h2>🩹 Histórico de lesiones</h2>
+        <BloqueLesiones
+          lesiones={lesiones}
+          equiposDisponibles={fichaTecnica.map((ft) => ({ id: ft.equipoId, nombre: ft.equipoNombre }))}
+          puedeGestionar={puedeGestionar}
+          onCrear={crearLesion}
+          onAnadirNota={anadirNotaLesion}
+          onDarAlta={darAltaLesion}
+          onEliminar={eliminarLesion}
+        />
+      </div>
+
       {fichaTecnica.length > 0 && (
         <div className="bloque-ficha">
           <h2>📝 Informe de jugador</h2>
@@ -794,7 +817,6 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
                     equipoNombre={ft.equipoNombre}
                     categoria={ft.categoria}
                     onGuardar={(datos) => guardarFichaTecnica(ft.equipoId, datos)}
-                    onGuardarLesion={guardarLesion}
                   />
                 ) : (
                   <TarjetaInformeJugador
@@ -1177,3 +1199,10 @@ function FormularioNuevoPeriodo({ deportesDisponibles, onAnadir }) {
     </form>
   );
 }
+
+// ---------- histórico de lesiones ----------
+// Una lesión es una fila con fecha de baja y, si sigue lesionado, sin
+// fecha de alta todavía (ver database/42_lesiones_historial.sql y
+// routes/lesiones.js). Mientras no se le dé el alta aquí (o desde "Datos
+// médicos"), el jugador sale como lesionado en toda la app: su ficha
+// técnica, la plantilla del equipo y el resumen de Inicio.

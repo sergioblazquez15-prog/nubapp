@@ -94,7 +94,7 @@ export function TarjetaInformeJugador({
   lateralidad, posicionPrincipal, posicionSecundaria,
   valoracionTecnica, valoracionTactica, valoracionFisica, valoracionPsicologica, valoracionPersonalidad,
   notaGlobal, fortalezas, areasMejora, observaciones, elaboradoPor, actualizadoEn,
-  lesionado, lesionDetalle, lesionFechaAltaPrevista,
+  lesionado, lesionDetalle, lesionFechaBaja,
 }) {
   const datos = { valoracionTecnica, valoracionTactica, valoracionFisica, valoracionPsicologica, valoracionPersonalidad };
   const media = mediaValoraciones(datos);
@@ -131,7 +131,7 @@ export function TarjetaInformeJugador({
         <div className="infj-lesion">
           <span>🩹 Lesionado</span>
           {lesionDetalle && <b>{lesionDetalle}</b>}
-          <small>Vuelta prevista: {lesionFechaAltaPrevista ? fechaCorta(lesionFechaAltaPrevista) : 'sin fecha indicada'}</small>
+          <small>Desde: {lesionFechaBaja ? fechaCorta(lesionFechaBaja) : 'sin fecha indicada'}</small>
         </div>
       )}
 
@@ -225,13 +225,7 @@ export function TarjetaInformeJugador({
 // observaciones). onSubirFoto es opcional: si no se pasa, no se muestra
 // el control para cambiar la foto (p.ej. desde la ficha del deportista,
 // donde la foto se gestiona en "Datos generales").
-export function FormularioInformeJugador({ jugador, deporteNombre, equipoNombre, categoria, onGuardar, onSubirFoto, onGuardarLesion }) {
-  const [lesion, setLesion] = useState({
-    lesionado: jugador.lesionado || false,
-    lesionDetalle: jugador.lesionDetalle || '',
-    lesionFechaAltaPrevista: jugador.lesionFechaAltaPrevista ? jugador.lesionFechaAltaPrevista.slice(0, 10) : '',
-  });
-  const [enviandoLesion, setEnviandoLesion] = useState(false);
+export function FormularioInformeJugador({ jugador, deporteNombre, equipoNombre, categoria, onGuardar, onSubirFoto }) {
   const [datos, setDatos] = useState({
     lateralidad: jugador.lateralidad || '',
     genero: jugador.genero || '',
@@ -278,24 +272,6 @@ export function FormularioInformeJugador({ jugador, deporteNombre, equipoNombre,
       }
       return { ...actuales, posicionSecundaria: id };
     });
-  }
-
-  function actualizarLesion(campo, valor) {
-    setLesion((actuales) => ({ ...actuales, [campo]: valor }));
-  }
-
-  async function manejarGuardarLesion() {
-    if (!onGuardarLesion) return;
-    setEnviandoLesion(true);
-    try {
-      await onGuardarLesion({
-        lesionado: lesion.lesionado,
-        lesionDetalle: lesion.lesionado ? (lesion.lesionDetalle || undefined) : undefined,
-        lesionFechaAltaPrevista: lesion.lesionado ? (lesion.lesionFechaAltaPrevista || undefined) : undefined,
-      });
-    } finally {
-      setEnviandoLesion(false);
-    }
   }
 
   async function manejarSubidaFoto(evento) {
@@ -388,43 +364,6 @@ export function FormularioInformeJugador({ jugador, deporteNombre, equipoNombre,
             </div>
           )}
         </div>
-
-        {onGuardarLesion && (
-          <div className="infj-lesion-editor">
-            <label className="infj-lesion-check">
-              <input
-                type="checkbox"
-                checked={lesion.lesionado}
-                onChange={(e) => actualizarLesion('lesionado', e.target.checked)}
-              />
-              Lesionado actualmente
-            </label>
-            {lesion.lesionado && (
-              <>
-                <label>
-                  Detalle de la lesión
-                  <input
-                    type="text"
-                    placeholder="p. ej. esguince de tobillo"
-                    value={lesion.lesionDetalle}
-                    onChange={(e) => actualizarLesion('lesionDetalle', e.target.value)}
-                  />
-                </label>
-                <label>
-                  Fecha prevista de alta
-                  <input
-                    type="date"
-                    value={lesion.lesionFechaAltaPrevista}
-                    onChange={(e) => actualizarLesion('lesionFechaAltaPrevista', e.target.value)}
-                  />
-                </label>
-              </>
-            )}
-            <button type="button" disabled={enviandoLesion} onClick={manejarGuardarLesion}>
-              {enviandoLesion ? 'Guardando…' : 'Guardar lesión'}
-            </button>
-          </div>
-        )}
 
         <label>
           Pie dominante
@@ -534,9 +473,9 @@ export function FormularioInformeJugador({ jugador, deporteNombre, equipoNombre,
           valoracionPsicologica={datos.valoracionPsicologica}
           valoracionPersonalidad={datos.valoracionPersonalidad}
           notaGlobal={datos.notaGlobal}
-          lesionado={lesion.lesionado}
-          lesionDetalle={lesion.lesionDetalle}
-          lesionFechaAltaPrevista={lesion.lesionFechaAltaPrevista}
+          lesionado={jugador.lesionado}
+          lesionDetalle={jugador.lesionDetalle}
+          lesionFechaBaja={jugador.lesionFechaBaja}
           fortalezas={conBorrador(jugador.fortalezas, datos.nuevaFortaleza)}
           areasMejora={conBorrador(jugador.areasMejora, datos.nuevaAreaMejora)}
           observaciones={conBorrador(jugador.observaciones, datos.nuevaObservacion)}

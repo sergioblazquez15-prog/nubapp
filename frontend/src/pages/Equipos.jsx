@@ -671,11 +671,6 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
     cargarEquipo();
   }
 
-  async function guardarLesion(deportistaId, datos) {
-    await api.put(`/deportistas/${deportistaId}/lesion`, datos);
-    cargarEquipo();
-  }
-
   async function subirFotoDeportista(deportistaId, archivo) {
     const formData = new FormData();
     formData.append('foto', archivo);
@@ -848,7 +843,6 @@ function EquipoDetalle({ equipoId, puedeGestionar, onVolver }) {
                     puedeGestionar={puedeGestionar}
                     onGuardarDorsal={(dorsal) => guardarDorsal(d.id, dorsal)}
                     onGuardarFicha={(datos) => guardarFichaTecnica(d.id, datos)}
-                    onGuardarLesion={(datos) => guardarLesion(d.id, datos)}
                     onSubirFoto={(archivo) => subirFotoDeportista(d.id, archivo)}
                     onImprimir={() => setJugadorImprimiendoId(d.id)}
                     onQuitar={() => quitarDeportista(d.id)}
@@ -1393,7 +1387,7 @@ function FormularioFichar({ candidatos, onFichar }) {
   );
 }
 
-function FilaJugador({ jugador: d, deporteNombre, equipoNombre, categoria, puedeGestionar, onGuardarDorsal, onGuardarFicha, onGuardarLesion, onSubirFoto, onImprimir, onQuitar }) {
+function FilaJugador({ jugador: d, deporteNombre, equipoNombre, categoria, puedeGestionar, onGuardarDorsal, onGuardarFicha, onSubirFoto, onImprimir, onQuitar }) {
   const [dorsal, setDorsal] = useState(d.dorsal ?? '');
   const [editandoFicha, setEditandoFicha] = useState(false);
 
@@ -1453,7 +1447,6 @@ function FilaJugador({ jugador: d, deporteNombre, equipoNombre, categoria, puede
                 await onGuardarFicha(datos);
                 setEditandoFicha(false);
               }}
-              onGuardarLesion={onGuardarLesion}
               onSubirFoto={onSubirFoto}
             />
           </td>

@@ -139,8 +139,11 @@ router.get('/:id', autenticar, async (req, res) => {
     const { rows: deportistas } = await pool.query(
       `SELECT det.id AS "detId", det.dorsal, d.id, d.nombre, d.apellidos,
          d.nombre_deportivo AS "nombreDeportivo", d.numero_socio AS "numeroSocio",
-         d.lesionado, d.lesion_detalle AS "lesionDetalle",
-         d.lesion_fecha_alta_prevista AS "lesionFechaAltaPrevista",
+         -- Derivado de la tabla lesiones (ver 42_lesiones_historial.sql):
+         -- lesionado = tiene una lesión abierta (sin fecha de alta).
+         (lesion_activa.id IS NOT NULL) AS lesionado,
+         lesion_activa.detalle AS "lesionDetalle",
+         lesion_activa.fecha_baja AS "lesionFechaBaja",
          d.inactivo, d.foto_url AS "fotoUrl",
          d.fecha_nacimiento AS "fechaNacimiento", d.altura_cm AS "alturaCm", d.peso_kg AS "pesoKg",
          d.nacionalidad,
@@ -160,6 +163,13 @@ router.get('/:id', autenticar, async (req, res) => {
        FROM deportista_equipo_temporada det
        JOIN deportistas d ON d.id = det.deportista_id
        LEFT JOIN fichas_tecnicas ft ON ft.deportista_equipo_temp_id = det.id
+       LEFT JOIN LATERAL (
+         SELECT l.id, l.fecha_baja,
+           (SELECT n.texto FROM lesion_notas n WHERE n.lesion_id = l.id ORDER BY n.creado_en DESC LIMIT 1) AS detalle
+         FROM lesiones l
+         WHERE l.deportista_id = d.id AND l.fecha_alta IS NULL
+         ORDER BY l.fecha_baja DESC LIMIT 1
+       ) lesion_activa ON TRUE
        WHERE det.equipo_id = $1
        ORDER BY det.dorsal NULLS LAST, d.apellidos`,
       [equipoId]

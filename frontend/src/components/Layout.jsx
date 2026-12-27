@@ -65,6 +65,7 @@ export function Layout() {
               <div className="grupo-nav-titulo">Datos plantilla</div>
               {(veAmplioDireccionDeportiva || tieneRol('monitor')) && <EnlaceNav to="/equipos" icono="⚽">Plantillas</EnlaceNav>}
               {veFichaYAsistencia && <EnlaceNav to="/deportistas" icono="🧑‍🤝‍🧑">Fichas individuales</EnlaceNav>}
+              {veAmplioDireccionDeportiva && <EnlaceNav to="/datos-medicos" icono="🩹">Datos médicos</EnlaceNav>}
               {tieneRol(...GESTION_DEPORTIVA) && <EnlaceNav to="/solicitudes-alta" icono="📨">Solicitudes de alta</EnlaceNav>}
             </div>
           )}

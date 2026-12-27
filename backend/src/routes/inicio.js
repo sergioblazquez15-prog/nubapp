@@ -34,9 +34,17 @@ router.get('/resumen', autenticar, async (req, res) => {
       WHERE det.deportista_id = d.id AND ep.usuario_id = $${paramsDep.push(usuarioId)}
     )`;
     const { rows: deportistas } = await pool.query(
-      `SELECT d.id, d.nombre, d.apellidos, d.fecha_nacimiento, d.lesionado, d.lesion_detalle,
-         d.lesion_fecha_alta_prevista
+      `SELECT d.id, d.nombre, d.apellidos, d.fecha_nacimiento,
+         lesion_activa.id AS lesion_id, lesion_activa.fecha_baja AS lesion_fecha_baja,
+         lesion_activa.detalle AS lesion_detalle
        FROM deportistas d
+       LEFT JOIN LATERAL (
+         SELECT l.id, l.fecha_baja,
+           (SELECT n.texto FROM lesion_notas n WHERE n.lesion_id = l.id ORDER BY n.creado_en DESC LIMIT 1) AS detalle
+         FROM lesiones l
+         WHERE l.deportista_id = d.id AND l.fecha_alta IS NULL
+         ORDER BY l.fecha_baja DESC LIMIT 1
+       ) lesion_activa ON TRUE
        WHERE d.inactivo = FALSE ${filtroDep}`,
       paramsDep
     );
@@ -58,13 +66,13 @@ router.get('/resumen', autenticar, async (req, res) => {
       }));
 
     const lesionados = deportistas
-      .filter((d) => d.lesionado)
+      .filter((d) => d.lesion_id)
       .map((d) => ({
         deportistaId: d.id,
         nombre: d.nombre,
         apellidos: d.apellidos,
         detalle: d.lesion_detalle,
-        fechaAltaPrevista: d.lesion_fecha_alta_prevista,
+        fechaBaja: d.lesion_fecha_baja,
       }));
 
     // ---- equipos visibles (resultados, próximo partido y faltas):

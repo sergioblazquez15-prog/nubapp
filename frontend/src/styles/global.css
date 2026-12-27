@@ -1045,6 +1045,23 @@ main {
   opacity: 0.6;
 }
 
+.tarjeta-lesion {
+  max-width: 640px;
+}
+
+.tarjeta-lesion .acciones-fila {
+  flex-wrap: wrap;
+}
+
+.tarjeta-lesion .acciones-fila button {
+  white-space: nowrap;
+}
+
+.tarjeta-lesion-activa {
+  border: 1px solid var(--color-peligro);
+  background: var(--color-peligro-suave);
+}
+
 .cabecera-persona {
   display: flex;
   align-items: center;

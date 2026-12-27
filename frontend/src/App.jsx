@@ -4,6 +4,7 @@ import Inicio from './pages/Inicio';
 import DeportistaApp from './pages/DeportistaApp';
 import Usuarios from './pages/Usuarios';
 import Deportistas from './pages/Deportistas';
+import DatosMedicos from './pages/DatosMedicos';
 import Equipos from './pages/Equipos';
 import Partidos from './pages/Partidos';
 import Directo from './pages/Directo';
@@ -110,6 +111,14 @@ export default function App() {
           element={
             <RutaProtegida roles={PERSONAL_TECNICO_Y_MONITOR}>
               <Deportistas />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/datos-medicos"
+          element={
+            <RutaProtegida roles={PERSONAL_TECNICO}>
+              <DatosMedicos />
             </RutaProtegida>
           }
         />

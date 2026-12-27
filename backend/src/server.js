@@ -23,6 +23,7 @@ const altaPublicaRouter = require('./routes/altaPublica');
 const redesSocialesRouter = require('./routes/redesSociales');
 const scoutRouter = require('./routes/scout');
 const plantillasSesionRouter = require('./routes/plantillasSesion');
+const lesionesRouter = require('./routes/lesiones');
 
 const app = express();
 app.use(cors());
@@ -51,6 +52,7 @@ app.use('/api/alta-publica', altaPublicaRouter);
 app.use('/api/redes-sociales', redesSocialesRouter);
 app.use('/api/scout', scoutRouter);
 app.use('/api/plantillas-sesion', plantillasSesionRouter);
+app.use('/api/lesiones', lesionesRouter);
 
 // Mantiene al día en segundo plano los calendarios/resultados de todos los
 // equipos con una URL de RFFM guardada (ver routes/partidos.js) - así no

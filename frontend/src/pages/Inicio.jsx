@@ -279,9 +279,9 @@ function TarjetaLesionados({ items }) {
               </span>
               <span>{d.nombre} {d.apellidos}</span>
               {d.detalle && <span className="nota fila-inicio-extra">{d.detalle}</span>}
-              {d.fechaAltaPrevista && (
+              {d.fechaBaja && (
                 <span className="nota fila-inicio-extra">
-                  vuelve {d.fechaAltaPrevista.slice(8, 10)}/{d.fechaAltaPrevista.slice(5, 7)}
+                  desde {d.fechaBaja.slice(8, 10)}/{d.fechaBaja.slice(5, 7)}
                 </span>
               )}
             </li>

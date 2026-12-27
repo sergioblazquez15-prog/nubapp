@@ -58,9 +58,14 @@ function filaADeportista(fila) {
     alturaCm: fila.altura_cm,
     pesoKg: fila.peso_kg,
     nacionalidad: fila.nacionalidad,
-    lesionado: fila.lesionado,
-    lesionDetalle: fila.lesion_detalle,
-    lesionFechaAltaPrevista: fila.lesion_fecha_alta_prevista,
+    // Derivado de la tabla lesiones (ver database/42_lesiones_historial.sql
+    // y routes/lesiones.js): lesionado = tiene una lesión sin fecha de
+    // alta todavía. Las columnas viejas deportistas.lesionado/lesion_*
+    // ya no se usan como fuente de verdad, se dejan sin tocar en la BD.
+    lesionado: !!fila.lesion_activa_id,
+    lesionId: fila.lesion_activa_id,
+    lesionDetalle: fila.lesion_activa_detalle,
+    lesionFechaBaja: fila.lesion_activa_fecha_baja,
     inactivo: fila.inactivo,
     creadoEn: fila.creado_en,
     deportes: fila.deportes || [],
@@ -77,6 +82,13 @@ function filaADeportista(fila) {
 // arrays acabarían con entradas repetidas.
 const CONSULTA_BASE = `
   SELECT d.*,
+    (SELECT l.id FROM lesiones l WHERE l.deportista_id = d.id AND l.fecha_alta IS NULL
+       ORDER BY l.fecha_baja DESC LIMIT 1) AS lesion_activa_id,
+    (SELECT l.fecha_baja FROM lesiones l WHERE l.deportista_id = d.id AND l.fecha_alta IS NULL
+       ORDER BY l.fecha_baja DESC LIMIT 1) AS lesion_activa_fecha_baja,
+    (SELECT n.texto FROM lesiones l JOIN lesion_notas n ON n.lesion_id = l.id
+       WHERE l.deportista_id = d.id AND l.fecha_alta IS NULL
+       ORDER BY n.creado_en DESC LIMIT 1) AS lesion_activa_detalle,
     COALESCE(
       json_agg(DISTINCT
         jsonb_build_object('id', dep.id, 'nombre', dep.nombre, 'tipo', dep.tipo, 'tipoDeportista', dd.tipo_deportista)
@@ -589,41 +601,12 @@ router.post('/:id/foto', autenticar, requiereRol(...GESTION_DEPORTIVA), (req, re
   });
 });
 
-// PUT /api/deportistas/:id/lesion - marcar/actualizar lesión. A diferencia
-// del resto de la ficha, esto también lo puede tocar el entrenador o
-// coordinador de ESE deportista (es del día a día del equipo), no solo
-// administración.
-router.put('/:id/lesion', autenticar, async (req, res) => {
-  const { roles, id: usuarioId } = req.usuario;
-  const { lesionado, lesionDetalle, lesionFechaAltaPrevista } = req.body;
-
-  if (typeof lesionado !== 'boolean') {
-    return res.status(400).json({ error: 'Falta indicar si está lesionado (true/false)' });
-  }
-
-  try {
-    if (!roles.some((r) => ACCESO_TOTAL_LECTURA.includes(r))) {
-      const autorizado = await tieneAccesoPorEquipo(usuarioId, req.params.id);
-      if (!autorizado) return res.status(403).json({ error: 'No tienes permiso para esto' });
-    }
-
-    const { rows } = await pool.query(
-      `UPDATE deportistas SET
-         lesionado = $1,
-         lesion_detalle = $2,
-         lesion_fecha_alta_prevista = $3
-       WHERE id = $4
-       RETURNING id`,
-      [lesionado, lesionado ? lesionDetalle || null : null, lesionado ? lesionFechaAltaPrevista || null : null, req.params.id]
-    );
-
-    if (!rows[0]) return res.status(404).json({ error: 'Deportista no encontrado' });
-    res.json({ ok: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Error al actualizar la lesión' });
-  }
-});
+// El marcar/quitar lesión vivía aquí (PUT /:id/lesion, un simple
+// booleano). Se sustituyó por el histórico completo de routes/lesiones.js
+// (tabla lesiones: fecha de baja, fecha de alta, observaciones) - ver
+// database/42_lesiones_historial.sql. Mismo criterio de permisos
+// (entrenador/coordinador de sus deportistas, no solo administración),
+// ahora vive en ese archivo.
 
 // --- Importación masiva desde Excel (plantillas de equipo) -------------
 //
