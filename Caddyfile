@@ -1,0 +1,3 @@
+nubapp.msh24.es {
+	reverse_proxy app:3000
+}
