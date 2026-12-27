@@ -2502,6 +2502,18 @@ main {
 }
 
 @media print {
+  /* Sin esto, los navegadores no imprimen fondos de color por defecto
+     (se "ahorran tinta") y la cabecera negra con dorado de la ficha
+     sale en blanco y negro plano, perdiendo el formato de marca del
+     club. Forzamos a que se respeten los colores reales también al
+     imprimir / generar el PDF. */
+  .infj-tarjeta,
+  .infj-tarjeta * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
   .infj-tarjeta {
     box-shadow: none;
     border: 1px solid #ccc;
