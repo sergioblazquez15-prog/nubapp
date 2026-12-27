@@ -1415,6 +1415,92 @@ class ErrorImportacion extends Error {
   }
 }
 
+// --- Clasificación automática desde la RFFM ----------------------------
+//
+// La RFFM publica la clasificación de CADA grupo en una página aparte del
+// calendario, pero con los mismos parámetros de temporada/tipojuego/
+// competición/grupo - solo cambia el último trozo de la ruta
+// ("/competicion/calendario" → "/competicion/clasificaciones"). Confirmado
+// inspeccionando en vivo el 27/12/2026: trae un array
+// props.pageProps.standings.clasificacion con una fila por CADA equipo del
+// grupo (no solo el nuestro), cada una con: posicion, nombre, jugados,
+// ganados, empatados, perdidos, goles_a_favor, goles_en_contra, puntos
+// (no trae tarjetas, por eso se quedan a 0 en clasificacion_filas). Esto
+// hace posible lo que antes no se podía (ver el comentario de la
+// migración 39_informe_partido.sql): no hace falta pegar la tabla a mano,
+// se reaprovecha la MISMA url de calendario que ya se guarda por equipo.
+function urlClasificacionDesdeCalendario(urlCalendario) {
+  try {
+    const u = new URL(urlCalendario);
+    if (!/\/calendario$/.test(u.pathname)) return null;
+    u.pathname = u.pathname.replace(/\/calendario$/, '/clasificaciones');
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
+// Sustituye la clasificación guardada de una competición por la que
+// publica ahora mismo la RFFM. No lanza nunca: una competición cuyo
+// equipo no tiene URL de RFFM, o cuya página de clasificación no se puede
+// leer, simplemente no se toca (y el calendario/resultados se siguen
+// importando igual) - se devuelve el motivo para que quien llamó pueda
+// mostrarlo si quiere, sin que rompa el resto de la importación.
+async function importarClasificacionParaCompeticion(competicionId, urlCalendarioEquipo, clavePropia, nombreClub) {
+  const urlClasificacion = urlClasificacionDesdeCalendario(urlCalendarioEquipo);
+  if (!urlClasificacion) {
+    return { ok: false, motivo: 'No se ha podido deducir la URL de clasificación a partir de la URL de calendario guardada' };
+  }
+  let respuesta;
+  try {
+    respuesta = await fetch(urlClasificacion, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+        Accept: 'text/html',
+      },
+    });
+  } catch (err) {
+    return { ok: false, motivo: `No se ha podido contactar con la RFFM para la clasificación: ${err.message}` };
+  }
+  if (!respuesta.ok) {
+    return { ok: false, motivo: `La RFFM ha respondido con un error (${respuesta.status}) al pedir la clasificación` };
+  }
+  const html = await respuesta.text();
+  const datos = extraerNextData(html);
+  const filasRFFM = datos?.props?.pageProps?.standings?.clasificacion;
+  if (!Array.isArray(filasRFFM) || filasRFFM.length === 0) {
+    return { ok: false, motivo: 'Se ha leído la página pero no se ha encontrado la tabla de clasificación dentro (puede que la RFFM haya cambiado el formato)' };
+  }
+
+  const cliente = await pool.connect();
+  try {
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM clasificacion_filas WHERE competicion_id = $1', [competicionId]);
+    for (const f of filasRFFM) {
+      const nombreEquipoFila = textoDeCampo(f.nombre);
+      if (!nombreEquipoFila) continue;
+      const esNuestro = esNuestroEquipo(nombreEquipoFila, clavePropia, nombreClub);
+      await cliente.query(
+        `INSERT INTO clasificacion_filas
+           (competicion_id, posicion, equipo_nombre, es_nuestro_equipo, pj, pg, pe, pp, gf, gc, tarjetas_amarillas, tarjetas_rojas, puntos)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0, $11)`,
+        [
+          competicionId, Number(f.posicion) || 0, nombreEquipoFila, esNuestro,
+          Number(f.jugados) || 0, Number(f.ganados) || 0, Number(f.empatados) || 0, Number(f.perdidos) || 0,
+          Number(f.goles_a_favor) || 0, Number(f.goles_en_contra) || 0, Number(f.puntos) || 0,
+        ]
+      );
+    }
+    await cliente.query('COMMIT');
+    return { ok: true, filas: filasRFFM.length };
+  } catch (err) {
+    await cliente.query('ROLLBACK');
+    return { ok: false, motivo: err.message };
+  } finally {
+    cliente.release();
+  }
+}
+
 // Busca (o crea si no existe) la competición del equipo/temporada para
 // poder enlazar los partidos importados con el apartado "Competiciones"
 // de la app - antes la importación nunca la creaba, así que después de
@@ -1519,6 +1605,14 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
 
   const { competicionId, nombreCompeticion } = await obtenerOCrearCompeticion(datos, equipoId, temporadaId, usuarioId);
 
+  // La clasificación se trae de su propia página de la RFFM (ver arriba);
+  // si falla, no debe tirar abajo la importación de partidos - solo se
+  // deja constancia del motivo en el resumen que se devuelve.
+  let clasificacion = { ok: false, motivo: 'Esta competición no se ha podido identificar' };
+  if (competicionId) {
+    clasificacion = await importarClasificacionParaCompeticion(competicionId, url, clavePropia, nombreClub);
+  }
+
   let creados = 0;
   let actualizados = 0;
   let ignorados = 0;
@@ -1622,6 +1716,9 @@ async function importarCalendarioParaEquipo(equipoId, temporadaId, url, usuarioI
     competicionNombre: nombreCompeticion,
     rivalesSinReconocer: rivalesSinReconocer.slice(0, 10),
     muestraClaves: Object.keys(partidosEncontrados[0] || {}),
+    clasificacionActualizada: clasificacion.ok,
+    clasificacionFilas: clasificacion.ok ? clasificacion.filas : null,
+    clasificacionError: clasificacion.ok ? null : clasificacion.motivo,
   };
 }
 
@@ -1719,5 +1816,7 @@ function iniciarSincronizacionAutomatica() {
 }
 
 router.iniciarSincronizacionAutomatica = iniciarSincronizacionAutomatica;
+router.importarClasificacionParaCompeticion = importarClasificacionParaCompeticion;
+router.clavesIdentificativas = clavesIdentificativas;
 
 module.exports = router;

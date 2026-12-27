@@ -7,6 +7,11 @@ const router = express.Router();
 const pool = require('../config/db');
 const { autenticar } = require('../middleware/auth');
 const { requiereRol, GESTION_DEPORTIVA, ACCESO_TOTAL_LECTURA } = require('../middleware/permisos');
+// Reaprovecha el importador de clasificación de la RFFM ya escrito en
+// partidos.js (misma URL de calendario que el equipo ya tiene guardada,
+// solo cambia la última parte de la ruta) - ver el comentario junto a
+// importarClasificacionParaCompeticion en ese fichero.
+const partidosRouter = require('./partidos');
 
 function filaACompeticion(fila) {
   return {
@@ -198,6 +203,47 @@ router.put('/:id/clasificacion', autenticar, async (req, res) => {
     res.status(500).json({ error: 'Error al guardar la clasificación' });
   } finally {
     cliente.release();
+  }
+});
+
+// POST /api/competiciones/:id/clasificacion/sincronizar - refresco manual
+// (botón "🔄 Actualizar desde RFFM ahora") para esta competición en
+// concreto: vuelve a traer su clasificación de la RFFM reaprovechando la
+// URL de calendario que ya tiene guardada el equipo (la misma que usa
+// "Partidos de competición" para los resultados). No hace falta guardar
+// ninguna URL nueva aparte.
+router.post('/:id/clasificacion/sincronizar', autenticar, async (req, res) => {
+  const { roles, id: usuarioId } = req.usuario;
+  try {
+    const { rows } = await pool.query(
+      `SELECT c.equipo_id, e.calendario_externo_url, e.nombre_club_competicion
+         FROM competiciones c JOIN equipos e ON e.id = c.equipo_id
+        WHERE c.id = $1`,
+      [req.params.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'Competición no encontrada' });
+    const { equipo_id: equipoId, calendario_externo_url: url, nombre_club_competicion: nombreClub } = rows[0];
+    if (!roles.some((r) => GESTION_DEPORTIVA.includes(r))) {
+      if (!(await usuarioEsPersonalDelEquipo(usuarioId, equipoId))) {
+        return res.status(403).json({ error: 'No tienes permiso para esto' });
+      }
+    }
+    if (!url) {
+      return res.status(400).json({
+        error: 'Este equipo todavía no tiene guardada una URL de calendario de rffm.es '
+          + '(se guarda sola la primera vez que se importa el calendario desde "Partidos de competición").',
+      });
+    }
+    if (!nombreClub) {
+      return res.status(400).json({ error: 'A este equipo le falta el "nombre del club en la competición" - rellénalo en su ficha.' });
+    }
+    const clavePropia = partidosRouter.clavesIdentificativas(nombreClub);
+    const resultado = await partidosRouter.importarClasificacionParaCompeticion(req.params.id, url, clavePropia, nombreClub);
+    if (!resultado.ok) return res.status(502).json({ error: resultado.motivo });
+    res.json({ ok: true, filas: resultado.filas });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al sincronizar la clasificación con la RFFM' });
   }
 });
 
