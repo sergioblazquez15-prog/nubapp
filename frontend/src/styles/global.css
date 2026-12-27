@@ -3020,9 +3020,10 @@ th.asisg-cab-resumen {
 .cls-tabla th, .cls-tabla td { padding: 7px 8px; border-bottom: 1px solid var(--color-borde); text-align: center; }
 .cls-tabla th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-texto-tenue); }
 .cls-tabla td:nth-child(2) { text-align: left; font-weight: 600; }
-.cls-tabla tr.cls-ascenso td:first-child { box-shadow: inset 3px 0 0 #1f8a4c; }
-.cls-tabla tr.cls-descenso td:first-child { box-shadow: inset 3px 0 0 #b43c3c; }
 .cls-tabla tr.cls-nuestro { background: #faf1d9; }
+.cls-leyenda { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.cls-leyenda-item { display: inline-flex; align-items: center; gap: 6px; }
+.cls-leyenda-muestra { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.15); }
 
 /* --- Vídeo bajo demanda (banco de ejercicios) ------------------------ */
 .boton-ver-video {
@@ -3117,8 +3118,13 @@ th.asisg-cab-resumen {
   border: 1px dashed var(--color-borde); border-radius: 5px; padding: 2px 6px; cursor: pointer; margin-top: auto;
 }
 .cal-boton-anadir:hover { border-color: var(--color-primario); color: var(--color-primario); }
+.cal-celda-dia.cal-dia-con-partido { background: #fdf8ea; }
+.cal-chip-partido {
+  font-size: 10px; text-align: left; background: #16140f; color: var(--color-primario); border: 1px solid var(--color-primario);
+  font-weight: 700; border-radius: 5px; padding: 2px 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 @media (max-width: 720px) {
   .cal-cabecera-dia { font-size: 9px; padding: 6px 2px; }
   .cal-celda-dia { min-height: 60px; padding: 4px; }
-  .cal-chip-sesion, .cal-boton-anadir { font-size: 9px; }
+  .cal-chip-sesion, .cal-boton-anadir, .cal-chip-partido { font-size: 9px; }
 }

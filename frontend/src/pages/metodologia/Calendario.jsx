@@ -61,6 +61,7 @@ export default function Calendario() {
   const [conceptoMes, setConceptoMes] = useState(null); // { id, contenido } | null
   const [conceptosSemana, setConceptosSemana] = useState({}); // semanaInicioISO -> { id, contenido }
   const [sesiones, setSesiones] = useState([]);
+  const [partidos, setPartidos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
 
@@ -86,16 +87,18 @@ export default function Calendario() {
     if (!equipoId || !temporadaId) return;
     setCargando(true);
     try {
-      const [mensuales, semanales, listaSesiones] = await Promise.all([
+      const [mensuales, semanales, listaSesiones, listaPartidos] = await Promise.all([
         api.get(`/planificaciones?equipoId=${equipoId}&temporadaId=${temporadaId}`),
         api.get(`/planificaciones/semanales?equipoId=${equipoId}&temporadaId=${temporadaId}`),
         api.get(`/sesiones?equipoId=${equipoId}&temporadaId=${temporadaId}`),
+        api.get(`/partidos?equipoId=${equipoId}&temporadaId=${temporadaId}`),
       ]);
       setConceptoMes(mensuales.find((m) => m.anio === anio && m.mes === mes) || null);
       const mapaSemanas = {};
       semanales.forEach((s) => { mapaSemanas[s.semanaInicio?.slice(0, 10)] = s; });
       setConceptosSemana(mapaSemanas);
       setSesiones(listaSesiones);
+      setPartidos(listaPartidos);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -142,6 +145,12 @@ export default function Calendario() {
     const clave = s.fecha?.slice(0, 10);
     if (!clave) return;
     (sesionesPorDia[clave] ||= []).push(s);
+  });
+  const partidosPorDia = {};
+  partidos.forEach((p) => {
+    const clave = p.fecha?.slice(0, 10);
+    if (!clave) return;
+    (partidosPorDia[clave] ||= []).push(p);
   });
 
   return (
@@ -200,9 +209,19 @@ export default function Calendario() {
                       {semana.map((dia) => {
                         const fechaISO = aISO(dia.fecha);
                         const sesionesDia = sesionesPorDia[fechaISO] || [];
+                        const partidosDia = partidosPorDia[fechaISO] || [];
                         return (
-                          <div key={fechaISO} className={`cal-celda-dia${dia.esDelMes ? '' : ' fuera-de-mes'}`}>
+                          <div key={fechaISO} className={`cal-celda-dia${dia.esDelMes ? '' : ' fuera-de-mes'}${partidosDia.length > 0 ? ' cal-dia-con-partido' : ''}`}>
                             <div className="cal-numero-dia">{dia.fecha.getUTCDate()}</div>
+                            {partidosDia.map((p) => (
+                              <button
+                                key={p.id} type="button" className="cal-chip-partido"
+                                onClick={() => navigate(`/partidos/${p.id}/directo`)}
+                                title={`Partido ${p.localVisitante === 'local' ? 'en casa' : 'fuera'} vs ${p.rival}${p.hora ? ` · ${p.hora.slice(0, 5)}` : ''}`}
+                              >
+                                ★ {p.hora ? p.hora.slice(0, 5) : ''} vs {p.rival}
+                              </button>
+                            ))}
                             {sesionesDia.map((s) => (
                               <button
                                 key={s.id} type="button" className="cal-chip-sesion"

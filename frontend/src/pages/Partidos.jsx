@@ -327,6 +327,92 @@ function FilaPartidoLista({ partido: p, puedeGestionar, onGuardarResultado, onGu
   );
 }
 
+// Desplegable de competición de un equipo/temporada, con la opción de
+// crear una nueva sin salir del formulario (para corregir sobre la
+// marcha un partido mal clasificado - p.ej. uno que la RFFM trae dentro
+// del calendario de la liga pero que en realidad es de Copa: antes no
+// había forma de arreglarlo más que yendo a "⚙️ Gestionar competiciones"
+// aparte). Se usa tanto al crear un partido a mano como al editar
+// cualquiera, recién importado de la RFFM o metido a mano, de ahora o de
+// hace tiempo.
+function SelectorCompeticion({ equipoId, temporadaId, value, onChange }) {
+  const [competiciones, setCompeticiones] = useState([]);
+  const [creandoNueva, setCreandoNueva] = useState(false);
+  const [nombreNueva, setNombreNueva] = useState('');
+  const [tipoNueva, setTipoNueva] = useState('liga');
+  const [creando, setCreando] = useState(false);
+  const [error, setError] = useState('');
+
+  async function cargar() {
+    if (!equipoId || !temporadaId) { setCompeticiones([]); return; }
+    try {
+      setCompeticiones(await api.get(`/competiciones?equipoId=${equipoId}&temporadaId=${temporadaId}`));
+    } catch { /* se deja la lista vacía, no es crítico */ }
+  }
+
+  useEffect(() => {
+    cargar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [equipoId, temporadaId]);
+
+  function manejarCambio(idSeleccionado) {
+    if (idSeleccionado === '__nueva__') { setCreandoNueva(true); return; }
+    onChange(idSeleccionado || null);
+  }
+
+  async function crearCompeticion() {
+    if (!nombreNueva.trim()) return;
+    setCreando(true);
+    setError('');
+    try {
+      const { id } = await api.post('/competiciones', { equipoId, temporadaId, nombre: nombreNueva.trim(), tipo: tipoNueva });
+      await cargar();
+      onChange(id);
+      setCreandoNueva(false);
+      setNombreNueva('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCreando(false);
+    }
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <select
+        value={creandoNueva ? '__nueva__' : (value || '')}
+        onChange={(e) => manejarCambio(e.target.value)}
+        disabled={!equipoId || !temporadaId}
+      >
+        <option value="">Amistoso (sin competición)</option>
+        {competiciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+        <option value="__nueva__">+ Crear competición nueva…</option>
+      </select>
+      {creandoNueva && (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            placeholder='Nombre (ej. "COPA AFICIONADOS")'
+            value={nombreNueva}
+            onChange={(e) => setNombreNueva(e.target.value)}
+            style={{ flex: 2, minWidth: 160 }}
+          />
+          <select value={tipoNueva} onChange={(e) => setTipoNueva(e.target.value)}>
+            <option value="liga">Liga</option>
+            <option value="copa">Copa</option>
+            <option value="torneo">Torneo</option>
+            <option value="amistoso">Amistoso</option>
+          </select>
+          <button type="button" onClick={crearCompeticion} disabled={creando || !nombreNueva.trim()}>
+            {creando ? 'Creando…' : 'Crear'}
+          </button>
+          <button type="button" onClick={() => setCreandoNueva(false)} disabled={creando}>Cancelar</button>
+        </div>
+      )}
+      {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
+    </div>
+  );
+}
+
 // Edición completa de los datos de un partido — fecha, hora, rival,
 // local/visitante, competición, jornada, resultado y notas del
 // entrenador — sin pasar por el Directo. Sirve tanto para meter los datos
@@ -338,7 +424,8 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
   const [hora, setHora] = useState(p.hora?.slice(0, 5) || '');
   const [rival, setRival] = useState(p.rival || '');
   const [localVisitante, setLocalVisitante] = useState(p.localVisitante || 'local');
-  const [competicion, setCompeticion] = useState(p.competicionNombre || p.competicion || '');
+  const [competicion, setCompeticion] = useState(p.competicion || '');
+  const [competicionId, setCompeticionId] = useState(p.competicionId || null);
   const [jornada, setJornada] = useState(p.jornada || '');
   const [resultadoPropio, setResultadoPropio] = useState(p.resultadoPropio ?? '');
   const [resultadoRival, setResultadoRival] = useState(p.resultadoRival ?? '');
@@ -358,6 +445,7 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
         rival: rival || undefined,
         localVisitante,
         competicion: competicion || null,
+        competicionId: competicionId || null,
         jornada: jornada || null,
         resultadoPropio: resultadoPropio !== '' ? Number(resultadoPropio) : null,
         resultadoRival: resultadoRival !== '' ? Number(resultadoRival) : null,
@@ -381,8 +469,22 @@ function FormularioEditarPartido({ partido: p, onGuardar, onCancelar }) {
           <option value="visitante">Visitante</option>
         </select>
       </div>
+      <label>
+        Competición
+        <SelectorCompeticion
+          equipoId={p.equipoId}
+          temporadaId={p.temporadaId}
+          value={competicionId}
+          onChange={setCompeticionId}
+        />
+      </label>
       <div className="barra-filtros">
-        <input placeholder="Competición (opcional)" value={competicion} onChange={(e) => setCompeticion(e.target.value)} style={{ flex: 2 }} />
+        <input
+          placeholder="Texto libre de competición (solo si no has elegido ninguna arriba)"
+          value={competicion}
+          onChange={(e) => setCompeticion(e.target.value)}
+          style={{ flex: 2 }}
+        />
         <input placeholder="Jornada (opcional)" value={jornada} onChange={(e) => setJornada(e.target.value)} style={{ maxWidth: 120 }} />
       </div>
       <label>
@@ -423,7 +525,6 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
   const [localVisitante, setLocalVisitante] = useState('local');
   const [sede, setSede] = useState('');
   const [competicionId, setCompeticionId] = useState('');
-  const [competiciones, setCompeticiones] = useState([]);
   const [temporadaVigente, setTemporadaVigente] = useState(null);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -446,11 +547,6 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
     if (!equipoId) return;
     api.get(`/equipos/${equipoId}`).then((eq) => setTemporadaVigente(eq.temporadaId)).catch(() => {});
   }, [equipoId]);
-
-  useEffect(() => {
-    if (!equipoId || !temporadaVigente) return;
-    api.get(`/competiciones?equipoId=${equipoId}&temporadaId=${temporadaVigente}`).then(setCompeticiones).catch(() => {});
-  }, [equipoId, temporadaVigente]);
 
   async function manejarEnvio(evento) {
     evento.preventDefault();
@@ -483,12 +579,16 @@ function FormularioPartido({ equipos, equipoInicialId, onCrear }) {
           <option value="local">Local</option>
           <option value="visitante">Visitante</option>
         </select>
-        <select value={competicionId} onChange={(e) => setCompeticionId(e.target.value)}>
-          <option value="">Amistoso (sin competición)</option>
-          {competiciones.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-        </select>
       </div>
-      <div className="barra-filtros">
+      <div className="barra-filtros" style={{ alignItems: 'flex-start' }}>
+        <div style={{ flex: 1 }}>
+          <SelectorCompeticion
+            equipoId={equipoId}
+            temporadaId={temporadaVigente}
+            value={competicionId}
+            onChange={setCompeticionId}
+          />
+        </div>
         <input placeholder="Lugar y dirección (opcional)" value={sede} onChange={(e) => setSede(e.target.value)} style={{ flex: 1 }} />
       </div>
       <button type="submit" disabled={enviando || !equipoId}>{enviando ? 'Creando…' : 'Crear partido'}</button>

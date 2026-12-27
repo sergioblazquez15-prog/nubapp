@@ -18,7 +18,7 @@ import { CabeceraInforme } from '../components/Informe';
 const GESTION_DEPORTIVA = ['administrador', 'direccion_deportiva', 'coordinador'];
 
 function filaVacia(posicion) {
-  return { posicion, equipoNombre: '', esNuestroEquipo: false, pj: 0, pg: 0, pe: 0, pp: 0, gf: 0, gc: 0, tarjetasAmarillas: 0, tarjetasRojas: 0, puntos: 0 };
+  return { posicion, equipoNombre: '', esNuestroEquipo: false, pj: 0, pg: 0, pe: 0, pp: 0, gf: 0, gc: 0, tarjetasAmarillas: 0, tarjetasRojas: 0, puntos: 0, color: null };
 }
 
 export default function Clasificacion() {
@@ -33,6 +33,7 @@ export default function Clasificacion() {
   const [competiciones, setCompeticiones] = useState([]);
   const [competicionId, setCompeticionId] = useState(params.get('competicionId') || '');
   const [filas, setFilas] = useState([]);
+  const [leyenda, setLeyenda] = useState([]);
   const [editando, setEditando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [cargando, setCargando] = useState(true);
@@ -92,11 +93,12 @@ export default function Clasificacion() {
   }, [equipos.length]);
 
   async function cargarClasificacion() {
-    if (!competicionId) { setFilas([]); return; }
+    if (!competicionId) { setFilas([]); setLeyenda([]); return; }
     setCargando(true);
     try {
       const datos = await api.get(`/competiciones/${competicionId}/clasificacion`);
-      setFilas(datos.length > 0 ? datos : [filaVacia(1)]);
+      setFilas(datos.filas.length > 0 ? datos.filas : [filaVacia(1)]);
+      setLeyenda(datos.leyenda || []);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -228,11 +230,9 @@ export default function Clasificacion() {
               </thead>
               <tbody>
                 {filas.map((f, i) => {
-                  const esAscenso = i === 0;
-                  const esDescenso = i >= filas.length - 2 && filas.length > 3;
                   return (
-                    <tr key={i} className={`${f.esNuestroEquipo ? 'cls-nuestro' : ''} ${esAscenso ? 'cls-ascenso' : ''} ${esDescenso ? 'cls-descenso' : ''}`}>
-                      <td>{i + 1}</td>
+                    <tr key={i} className={f.esNuestroEquipo ? 'cls-nuestro' : ''}>
+                      <td style={f.color ? { boxShadow: `inset 3px 0 0 ${f.color}` } : undefined}>{i + 1}</td>
                       <td>
                         {editando ? (
                           <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -272,7 +272,22 @@ export default function Clasificacion() {
               </tbody>
             </table>
           </div>
-          <p className="nota" style={{ marginTop: 10 }}>
+          {leyenda.length > 0 ? (
+            <p className="nota cls-leyenda" style={{ marginTop: 10 }}>
+              {leyenda.map((l) => (
+                <span key={l.nombre} className="cls-leyenda-item">
+                  <span className="cls-leyenda-muestra" style={{ background: l.color }} />
+                  {l.nombre.toLowerCase()}
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className="nota" style={{ marginTop: 10 }}>
+              La RFFM todavía no ha marcado zonas de ascenso/descenso para esta competición (pasa en varias
+              categorías a mitad de temporada) — en cuanto las publique se pintarán solas, sin tener que hacer nada.
+            </p>
+          )}
+          <p className="nota" style={{ marginTop: 6 }}>
             Se actualiza sola desde la RFFM (igual que los resultados de Partidos de competición) cada vez que se
             sincroniza el calendario, o pulsando "🔄 Actualizar desde RFFM" aquí arriba. "✎ Editar a mano" se deja
             como respaldo, por si este equipo no tiene URL de RFFM guardada o la RFFM cambia de formato.

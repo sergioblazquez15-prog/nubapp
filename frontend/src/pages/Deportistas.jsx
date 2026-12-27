@@ -27,13 +27,14 @@ export default function Deportistas() {
   const [deportistas, setDeportistas] = useState([]);
   const [deportesDisponibles, setDeportesDisponibles] = useState([]);
   const [temporadas, setTemporadas] = useState([]);
+  const [equiposDisponibles, setEquiposDisponibles] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [mostrarImportar, setMostrarImportar] = useState(false);
   const [deportistaAbiertoId, setDeportistaAbiertoId] = useState(null);
 
-  const [filtros, setFiltros] = useState({ q: '', deporteId: '', estado: 'activo' });
+  const [filtros, setFiltros] = useState({ q: '', deporteId: '', equipoId: '', estado: 'activo' });
 
   async function cargarDeportistas(filtrosActuales = filtros) {
     setCargando(true);
@@ -41,6 +42,7 @@ export default function Deportistas() {
       const parametros = new URLSearchParams();
       if (filtrosActuales.q) parametros.set('q', filtrosActuales.q);
       if (filtrosActuales.deporteId) parametros.set('deporteId', filtrosActuales.deporteId);
+      if (filtrosActuales.equipoId) parametros.set('equipoId', filtrosActuales.equipoId);
       if (filtrosActuales.estado) parametros.set('estado', filtrosActuales.estado);
       setDeportistas(await api.get(`/deportistas?${parametros.toString()}`));
       setError('');
@@ -53,9 +55,30 @@ export default function Deportistas() {
 
   useEffect(() => {
     api.get('/deportes').then(setDeportesDisponibles).catch(() => {});
-    api.get('/temporadas').then(setTemporadas).catch(() => {});
+    api.get('/temporadas').then((lista) => {
+      setTemporadas(lista);
+      const principal = lista.find((t) => t.esPrincipal) || lista[0];
+      if (principal) {
+        api.get(`/equipos?temporadaId=${principal.id}&estado=activo`).then(setEquiposDisponibles).catch(() => {});
+      }
+    }).catch(() => {});
     cargarDeportistas();
   }, []);
+
+  // Si se cambia el filtro de deporte y el equipo elegido no es de ese
+  // deporte, se quita (si no, se quedaría filtrando por un equipo que ya
+  // no aparece en el desplegable).
+  function actualizarFiltroDeporte(deporteId) {
+    setFiltros((actuales) => {
+      const equipoSigueValiendo = !actuales.equipoId
+        || equiposDisponibles.some((e) => e.id === actuales.equipoId && (!deporteId || e.deporteId === deporteId));
+      return { ...actuales, deporteId, equipoId: equipoSigueValiendo ? actuales.equipoId : '' };
+    });
+  }
+
+  const equiposDelFiltro = filtros.deporteId
+    ? equiposDisponibles.filter((e) => e.deporteId === filtros.deporteId)
+    : equiposDisponibles;
 
   async function importarExcel(archivo, temporadaId) {
     const formData = new FormData();
@@ -72,7 +95,7 @@ export default function Deportistas() {
     const temporizador = setTimeout(() => cargarDeportistas(filtros), 300);
     return () => clearTimeout(temporizador);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtros.q, filtros.deporteId, filtros.estado]);
+  }, [filtros.q, filtros.deporteId, filtros.equipoId, filtros.estado]);
 
   function actualizarFiltro(campo, valor) {
     setFiltros((actuales) => ({ ...actuales, [campo]: valor }));
@@ -144,11 +167,19 @@ export default function Deportistas() {
           value={filtros.q}
           onChange={(e) => actualizarFiltro('q', e.target.value)}
         />
-        <select value={filtros.deporteId} onChange={(e) => actualizarFiltro('deporteId', e.target.value)}>
+        <select value={filtros.deporteId} onChange={(e) => actualizarFiltroDeporte(e.target.value)}>
           <option value="">Todos los deportes</option>
           {deportesDisponibles.map((d) => (
             <option key={d.id} value={d.id}>
               {d.nombre}
+            </option>
+          ))}
+        </select>
+        <select value={filtros.equipoId} onChange={(e) => actualizarFiltro('equipoId', e.target.value)}>
+          <option value="">Todos los equipos</option>
+          {equiposDelFiltro.map((e) => (
+            <option key={e.id} value={e.id}>
+              {e.nombre}
             </option>
           ))}
         </select>
