@@ -137,7 +137,7 @@ async function tieneAccesoPorEquipo(usuarioId, deportistaId) {
 // - estado: "activo" (por defecto), "inactivo" o "todos"
 router.get('/', autenticar, async (req, res) => {
   const { roles, id: usuarioId } = req.usuario;
-  const { q, deporteId, estado } = req.query;
+  const { q, deporteId, equipoId, estado } = req.query;
 
   const condiciones = [];
   const parametros = [];
@@ -162,6 +162,14 @@ router.get('/', autenticar, async (req, res) => {
     condiciones.push(`EXISTS (
       SELECT 1 FROM deportista_deportes dd2
       WHERE dd2.deportista_id = d.id AND dd2.deporte_id = ${marcador} AND dd2.fecha_baja IS NULL
+    )`);
+  }
+
+  if (equipoId) {
+    const marcador = nuevoParametro(equipoId);
+    condiciones.push(`EXISTS (
+      SELECT 1 FROM deportista_equipo_temporada det3
+      WHERE det3.deportista_id = d.id AND det3.equipo_id = ${marcador}
     )`);
   }
 

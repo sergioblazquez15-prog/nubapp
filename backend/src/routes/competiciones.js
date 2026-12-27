@@ -134,8 +134,19 @@ function filaAClasificacion(fila) {
     tarjetasAmarillas: fila.tarjetas_amarillas,
     tarjetasRojas: fila.tarjetas_rojas,
     puntos: fila.puntos,
+    color: fila.color,
     actualizadoEn: fila.actualizado_en,
   };
+}
+
+// La leyenda ("ASCENSO DIRECTO" verde, "DESCENSOS" rojo...) la guarda
+// importarClasificacionParaCompeticion en competiciones.clasificacion_leyenda
+// tal cual la publica la RFFM - null si esa competición no tiene ninguna
+// zona de ascenso/descenso definida (pasa en bastantes categorías a
+// mitad de temporada).
+function leyendaDeCompeticion(valorJsonb) {
+  if (!valorJsonb) return [];
+  return Array.isArray(valorJsonb) ? valorJsonb : [];
 }
 
 async function puedeVerCompeticion(req, competicionId) {
@@ -147,16 +158,22 @@ async function puedeVerCompeticion(req, competicionId) {
   return null;
 }
 
-// GET /api/competiciones/:id/clasificacion
+// GET /api/competiciones/:id/clasificacion -> { filas: [...], leyenda: [...] }
+// leyenda son las zonas de ascenso/descenso que publica la RFFM para esta
+// competición en concreto ([{orden, nombre, color}, ...], vacío si la RFFM
+// no tiene ninguna definida todavía para esta competición).
 router.get('/:id/clasificacion', autenticar, async (req, res) => {
   try {
     const competicion = await puedeVerCompeticion(req, req.params.id);
     if (!competicion) return res.status(403).json({ error: 'No tienes permiso para esto' });
-    const { rows } = await pool.query(
-      'SELECT * FROM clasificacion_filas WHERE competicion_id = $1 ORDER BY posicion',
-      [req.params.id]
-    );
-    res.json(rows.map(filaAClasificacion));
+    const [{ rows: filas }, { rows: compRows }] = await Promise.all([
+      pool.query('SELECT * FROM clasificacion_filas WHERE competicion_id = $1 ORDER BY posicion', [req.params.id]),
+      pool.query('SELECT clasificacion_leyenda FROM competiciones WHERE id = $1', [req.params.id]),
+    ]);
+    res.json({
+      filas: filas.map(filaAClasificacion),
+      leyenda: leyendaDeCompeticion(compRows[0]?.clasificacion_leyenda),
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al consultar la clasificación' });

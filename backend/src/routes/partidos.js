@@ -1104,10 +1104,21 @@ router.put('/:id', autenticar, async (req, res) => {
 
     const {
       fecha, hora, rival, localVisitante, competicion, jornada,
-      resultadoPropio, resultadoRival, notas, sede,
+      resultadoPropio, resultadoRival, notas, sede, competicionId,
     } = req.body;
     const jugado = resultadoPropio !== undefined && resultadoPropio !== null
       && resultadoRival !== undefined && resultadoRival !== null;
+
+    // competicionId distingue "no venía en la petición" (undefined - no se
+    // toca, para que llamadas parciales como guardar solo el resultado no
+    // desenlacen el partido de su competición) de "se ha enviado adrede"
+    // (un uuid para enlazarlo, o null explícito para dejarlo sin
+    // competición/amistoso) - antes esto no se podía cambiar nunca desde
+    // aquí (ni los partidos traídos de la RFFM ni los creados a mano),
+    // así que si la RFFM clasificaba mal un partido (p.ej. un cruce de
+    // Copa que aparece en la página de la liga) no había forma de
+    // corregirlo.
+    const tocaCompeticion = competicionId !== undefined;
 
     const { rows } = await pool.query(
       `UPDATE partidos SET
@@ -1121,12 +1132,14 @@ router.put('/:id', autenticar, async (req, res) => {
          resultado_rival = $8,
          jugado = $9,
          notas = COALESCE($10, notas),
-         sede = COALESCE($11, sede)
+         sede = COALESCE($11, sede),
+         competicion_id = CASE WHEN $13 THEN $14::uuid ELSE competicion_id END
        WHERE id = $12
        RETURNING id`,
       [
         fecha, hora, rival, localVisitante, competicion, jornada,
         resultadoPropio ?? null, resultadoRival ?? null, jugado, notas, sede, req.params.id,
+        tocaCompeticion, tocaCompeticion ? (competicionId || null) : null,
       ]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Partido no encontrado' });
@@ -1429,6 +1442,18 @@ class ErrorImportacion extends Error {
 // hace posible lo que antes no se podía (ver el comentario de la
 // migración 39_informe_partido.sql): no hace falta pegar la tabla a mano,
 // se reaprovecha la MISMA url de calendario que ya se guarda por equipo.
+//
+// Cada fila trae además su propio "color" (p.ej. "#41FF1A") y, aparte,
+// "promociones" trae la leyenda de la competición entera ([{orden,
+// nombre_promocion, color_promocion}, ...], p.ej. "ASCENSO DIRECTO" /
+// "PLAYOFF ASCENSO" / "DESCENSOS"). Antes el frontend adivinaba esto
+// (el primero "sube", los dos últimos "bajan"), que es justo lo que
+// Sergio vio mal: comprobado en vivo que muchas categorías (la suya,
+// PRIMERA DIVISIÓN AUTONÓMICA AFICIONADO - Grupo 1, entre otras) no
+// tienen ninguna zona de ascenso/descenso definida todavía a mitad de
+// temporada - "color" viene vacío en todas las filas y "promociones"
+// viene con el array vacío. Se guarda tal cual lo publica la RFFM (nada
+// si la RFFM no da nada) en vez de inventar una regla genérica.
 function urlClasificacionDesdeCalendario(urlCalendario) {
   try {
     const u = new URL(urlCalendario);
@@ -1471,6 +1496,13 @@ async function importarClasificacionParaCompeticion(competicionId, urlCalendario
   if (!Array.isArray(filasRFFM) || filasRFFM.length === 0) {
     return { ok: false, motivo: 'Se ha leído la página pero no se ha encontrado la tabla de clasificación dentro (puede que la RFFM haya cambiado el formato)' };
   }
+  const promocionesRFFM = datos?.props?.pageProps?.standings?.promociones;
+  const leyenda = Array.isArray(promocionesRFFM)
+    ? promocionesRFFM
+        .map((p) => ({ orden: Number(p.orden) || 0, nombre: textoDeCampo(p.nombre_promocion), color: textoDeCampo(p.color_promocion) }))
+        .filter((p) => p.nombre && p.color)
+        .sort((a, b) => a.orden - b.orden)
+    : [];
 
   const cliente = await pool.connect();
   try {
@@ -1480,17 +1512,22 @@ async function importarClasificacionParaCompeticion(competicionId, urlCalendario
       const nombreEquipoFila = textoDeCampo(f.nombre);
       if (!nombreEquipoFila) continue;
       const esNuestro = esNuestroEquipo(nombreEquipoFila, clavePropia, nombreClub);
+      const colorFila = textoDeCampo(f.color) || null;
       await cliente.query(
         `INSERT INTO clasificacion_filas
-           (competicion_id, posicion, equipo_nombre, es_nuestro_equipo, pj, pg, pe, pp, gf, gc, tarjetas_amarillas, tarjetas_rojas, puntos)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0, $11)`,
+           (competicion_id, posicion, equipo_nombre, es_nuestro_equipo, pj, pg, pe, pp, gf, gc, tarjetas_amarillas, tarjetas_rojas, puntos, color)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0, 0, $11, $12)`,
         [
           competicionId, Number(f.posicion) || 0, nombreEquipoFila, esNuestro,
           Number(f.jugados) || 0, Number(f.ganados) || 0, Number(f.empatados) || 0, Number(f.perdidos) || 0,
-          Number(f.goles_a_favor) || 0, Number(f.goles_en_contra) || 0, Number(f.puntos) || 0,
+          Number(f.goles_a_favor) || 0, Number(f.goles_en_contra) || 0, Number(f.puntos) || 0, colorFila,
         ]
       );
     }
+    await cliente.query(
+      'UPDATE competiciones SET clasificacion_leyenda = $1 WHERE id = $2',
+      [leyenda.length > 0 ? JSON.stringify(leyenda) : null, competicionId]
+    );
     await cliente.query('COMMIT');
     return { ok: true, filas: filasRFFM.length };
   } catch (err) {
