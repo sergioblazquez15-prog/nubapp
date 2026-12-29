@@ -8,6 +8,7 @@
 // (nº de socio incluido), solo se marca como inactivo. Por eso se puede
 // "dar de alta" otra vez sin perder nada de su historial.
 import { Fragment, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
 import { BarraCuotaMini } from '../components/BarraCuota';
@@ -25,6 +26,12 @@ export default function Deportistas() {
   const puedeGestionar = tieneRol(...GESTION_DEPORTIVA);
   const esAdministrador = tieneRol('administrador');
 
+  // La ficha individual admite enlace directo (p.ej. desde Estadísticas de
+  // jugadores: /deportistas/<id>) además de abrirse desde el listado; en
+  // ambos casos es el mismo estado interno el que decide qué se muestra.
+  const navigate = useNavigate();
+  const { id: idDesdeUrl } = useParams();
+
   const [deportistas, setDeportistas] = useState([]);
   const [deportesDisponibles, setDeportesDisponibles] = useState([]);
   const [temporadas, setTemporadas] = useState([]);
@@ -33,7 +40,11 @@ export default function Deportistas() {
   const [error, setError] = useState('');
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [mostrarImportar, setMostrarImportar] = useState(false);
-  const [deportistaAbiertoId, setDeportistaAbiertoId] = useState(null);
+  const [deportistaAbiertoId, setDeportistaAbiertoId] = useState(idDesdeUrl || null);
+
+  useEffect(() => {
+    if (idDesdeUrl) setDeportistaAbiertoId(idDesdeUrl);
+  }, [idDesdeUrl]);
 
   const [filtros, setFiltros] = useState({ q: '', deporteId: '', equipoId: '', estado: 'activo' });
 
@@ -128,6 +139,7 @@ export default function Deportistas() {
         onVolver={() => {
           setDeportistaAbiertoId(null);
           cargarDeportistas();
+          navigate('/deportistas');
         }}
       />
     );
@@ -212,7 +224,7 @@ export default function Deportistas() {
               onGuardarDeportes={(ids) => guardarDeportes(d.id, ids)}
               onDarDeBaja={() => darDeBaja(d.id)}
               onDarDeAlta={() => darDeAlta(d.id)}
-              onVerFicha={() => setDeportistaAbiertoId(d.id)}
+              onVerFicha={() => navigate(`/deportistas/${d.id}`)}
             />
           ))}
         </div>
@@ -617,6 +629,7 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
   const [historial, setHistorial] = useState([]);
   const [fichaTecnica, setFichaTecnica] = useState([]);
   const [lesiones, setLesiones] = useState([]);
+  const [estadisticas, setEstadisticas] = useState([]);
   const [equipoEditandoId, setEquipoEditandoId] = useState(null);
   const [equipoImprimiendoId, setEquipoImprimiendoId] = useState(null);
   const [deportesDisponibles, setDeportesDisponibles] = useState([]);
@@ -633,16 +646,18 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
   async function cargarTodo() {
     setCargando(true);
     try {
-      const [datos, periodos, ficha, lesionesDatos] = await Promise.all([
+      const [datos, periodos, ficha, lesionesDatos, estadisticasDatos] = await Promise.all([
         api.get(`/deportistas/${deportistaId}`),
         api.get(`/deportistas/${deportistaId}/historial-deportes`),
         api.get(`/deportistas/${deportistaId}/ficha-tecnica`).catch(() => []),
         api.get(`/lesiones/historico-de/${deportistaId}`).catch(() => []),
+        api.get(`/deportistas/${deportistaId}/estadisticas`).then((r) => r.porDeporte || []).catch(() => []),
       ]);
       setDeportista(datos);
       setHistorial(periodos);
       setFichaTecnica(ficha);
       setLesiones(lesionesDatos);
+      setEstadisticas(estadisticasDatos);
       setError('');
     } catch (err) {
       setError(err.message);
@@ -831,6 +846,26 @@ function DeportistaDetalle({ deportistaId, puedeGestionar, onVolver }) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {estadisticas.some((e) => e.partidos) && (
+        <div className="bloque-ficha">
+          <h2>🎯 Estadísticas de partidos</h2>
+          {estadisticas.filter((e) => e.partidos).map((e) => (
+            <div key={e.equipoId} style={{ marginBottom: 14 }}>
+              <p className="nota" style={{ marginBottom: 8 }}><strong>{e.equipoNombre}</strong> · {e.deporteNombre}</p>
+              <div className="estlg-tarjetas-grid">
+                <div className="estlg-tarjeta"><div className="valor">{e.partidos.convocatorias}</div><div className="etiqueta">Convocado</div></div>
+                <div className="estlg-tarjeta"><div className="valor">{e.partidos.jugados}</div><div className="etiqueta">Jugados</div></div>
+                <div className="estlg-tarjeta"><div className="valor">{e.partidos.minutos > 0 ? e.partidos.minutos : '–'}</div><div className="etiqueta">Minutos</div></div>
+                <div className={`estlg-tarjeta ${e.partidos.goles > 0 ? 'ok' : ''}`}><div className="valor">{e.partidos.goles}</div><div className="etiqueta">Goles</div></div>
+                <div className="estlg-tarjeta"><div className="valor">🟨 {e.partidos.amarillas}</div><div className="etiqueta">Amarillas</div></div>
+                <div className="estlg-tarjeta"><div className="valor">🟥 {e.partidos.rojas}</div><div className="etiqueta">Rojas</div></div>
+              </div>
+            </div>
+          ))}
+          <p className="nota">Se calcula solo a partir de los Informes de partido; se actualiza automáticamente.</p>
         </div>
       )}
 

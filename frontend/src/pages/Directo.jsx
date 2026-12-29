@@ -244,6 +244,16 @@ function MarcadorDirecto({ partidoId, equipoId, equipoNombre, puedeGestionar }) 
     await api.put(`/partidos/${partidoId}/directo/posesion`, { valor });
     await cargar();
   }
+  async function reiniciarDirecto() {
+    const confirmado = window.confirm(
+      'Esto borra el cronómetro, el marcador y todos los goles/tarjetas/cambios registrados en el directo de este partido (por ejemplo, de una demo), para dejarlo listo para empezar de cero.\n\nNo toca la convocatoria ni el informe.\n\n¿Seguro que quieres reiniciarlo?'
+    );
+    if (!confirmado) return;
+    setPartido(await api.put(`/partidos/${partidoId}/directo/reiniciar`, {}));
+    setMostrarResumen(false);
+    setModal(null);
+    await cargar();
+  }
 
   async function registrar(tipo, extra = {}) {
     try {
@@ -318,6 +328,9 @@ function MarcadorDirecto({ partidoId, equipoId, equipoNombre, puedeGestionar }) 
                 📊 {mostrarResumen ? 'Ocultar resumen' : 'Ver resumen'}
               </button>
               {finalizado && <BotonInforme titulo={`partido vs ${partido.rival}`} className="boton-lesion" />}
+              {puedeGestionar && (
+                <button type="button" className="boton-peligro" onClick={reiniciarDirecto}>🔄 Reiniciar partido</button>
+              )}
             </div>
           )}
           {!antesDeEmpezar && mostrarConvocatoria && (

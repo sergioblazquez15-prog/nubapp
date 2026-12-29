@@ -124,6 +124,8 @@ export default function InformePartido() {
         motivo: noConv?.motivo || 'decision_tecnica',
         motivoTexto: noConv?.motivoTexto || '',
         valoracion: conv?.valoracion ?? null,
+        minutosJugados: conv?.minutosJugados ?? null,
+        minutosManual: conv?.minutosManual ?? false,
         goles: eventos.filter((e) => e.deportistaId === r.id && e.tipo === 'gol_propio').length,
         amarillas: eventos.filter((e) => e.deportistaId === r.id && e.tipo === 'tarjeta_amarilla_propio').length,
         rojas: eventos.filter((e) => e.deportistaId === r.id && e.tipo === 'tarjeta_roja_propio').length,
@@ -228,6 +230,17 @@ export default function InformePartido() {
   async function guardarValoracion(deportistaId, valoracion) {
     try {
       await api.put(`/partidos/${id}/valoraciones`, { valoraciones: [{ deportistaId, valoracion }] });
+      setAlineacion(await api.get(`/partidos/${id}/alineacion`));
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  // --- Minutos jugados (se sugieren solos según sea titular/suplente; se
+  // corrigen aquí a mano si alguien entró o salió a mitad de partido) -----
+  async function guardarMinutos(deportistaId, valoracionActual, minutosJugados) {
+    try {
+      await api.put(`/partidos/${id}/valoraciones`, { valoraciones: [{ deportistaId, valoracion: valoracionActual, minutosJugados }] });
       setAlineacion(await api.get(`/partidos/${id}/alineacion`));
     } catch (err) {
       setError(err.message);
@@ -395,13 +408,17 @@ export default function InformePartido() {
       </div>
 
       <div className="infp-seccion">
-        <h2>3. Valoración, goles y tarjetas <span className="conteo">del 1 al 10</span></h2>
+        <h2>3. Valoración, minutos, goles y tarjetas <span className="conteo">del 1 al 10</span></h2>
         {titulares.length === 0 && suplentes.length === 0 ? (
           <p className="nota">Todavía no hay nadie convocado.</p>
         ) : (
-          <table className="infp-tabla-valoracion">
+          <>
+            <p className="nota" style={{ marginTop: -6 }}>
+              Los minutos salen solos: titular = partido completo, suplente = 0. Si alguien entró o salió a mitad de partido, corrige aquí su número de minutos.
+            </p>
+            <table className="infp-tabla-valoracion">
             <thead>
-              <tr><th>Jugador</th><th className="centro">Valoración</th><th className="centro">Goles</th><th className="centro">🟨</th><th className="centro">🟥</th></tr>
+              <tr><th>Jugador</th><th className="centro">Valoración</th><th className="centro">Min.</th><th className="centro">Goles</th><th className="centro">🟨</th><th className="centro">🟥</th></tr>
             </thead>
             <tbody>
               {[...titulares, ...suplentes].map((j) => (
@@ -415,6 +432,19 @@ export default function InformePartido() {
                       onBlur={(e) => {
                         const v = e.target.value === '' ? null : Math.max(1, Math.min(10, Number(e.target.value) || 0));
                         guardarValoracion(j.deportistaId, v);
+                      }}
+                    />
+                  </td>
+                  <td className="centro">
+                    <input
+                      type="number" min="0" disabled={!puedeGestionar}
+                      className="infp-minutos-input"
+                      title={j.minutosManual ? 'Minutos corregidos a mano' : 'Minutos calculados automáticamente'}
+                      defaultValue={j.minutosJugados ?? ''}
+                      placeholder="–"
+                      onBlur={(e) => {
+                        const v = e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0);
+                        guardarMinutos(j.deportistaId, j.valoracion, v);
                       }}
                     />
                   </td>
@@ -440,7 +470,8 @@ export default function InformePartido() {
                 </tr>
               ))}
             </tbody>
-          </table>
+            </table>
+          </>
         )}
       </div>
 

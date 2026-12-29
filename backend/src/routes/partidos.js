@@ -85,9 +85,49 @@ function filaAConvocado(fila) {
     dorsal: fila.dorsal,
     titular: fila.titular,
     valoracion: fila.valoracion,
+    minutosJugados: fila.minutos_jugados,
+    minutosManual: fila.minutos_manual,
     equipoOrigenId: fila.equipo_origen_id,
     equipoOrigenNombre: fila.equipo_origen_nombre,
   };
+}
+
+// Duración por defecto de un partido según el formato (7/8/11), para
+// poder sugerir minutos sin depender del Directo. Son duraciones
+// orientativas (categorías de base) — el entrenador siempre puede
+// corregir el número de minutos de cualquier jugador a mano.
+const MINUTOS_POR_FORMATO = { 7: 50, 8: 60, 11: 90 };
+
+// Recalcula minutos_jugados de todos los convocados de un partido que NO
+// tengan minutos_manual = TRUE (esos los ha corregido a mano el
+// entrenador y no se tocan) — a partir de lo que ya se rellena en el
+// Informe de partido (convocatoria y formato), no del Directo: un titular
+// se sugiere como el partido completo, un suplente como 0 minutos. Si un
+// titular fue sustituido o un suplente entró a jugar, el entrenador
+// corrige el número de minutos de ESE jugador en el Informe (eso lo deja
+// fijado como manual y ya no se vuelve a tocar aquí).
+async function recalcularMinutos(partidoId) {
+  try {
+    const { rows: partidoRows } = await pool.query('SELECT formato_jugadores FROM partidos WHERE id = $1', [partidoId]);
+    if (!partidoRows[0]) return;
+    const totalMinutos = MINUTOS_POR_FORMATO[partidoRows[0].formato_jugadores] || MINUTOS_POR_FORMATO[11];
+
+    const { rows: alineacion } = await pool.query(
+      'SELECT deportista_id, titular FROM partidos_alineacion WHERE partido_id = $1 AND minutos_manual = FALSE',
+      [partidoId]
+    );
+    for (const jugador of alineacion) {
+      const minutos = jugador.titular ? totalMinutos : 0;
+      await pool.query(
+        'UPDATE partidos_alineacion SET minutos_jugados = $1 WHERE partido_id = $2 AND deportista_id = $3',
+        [minutos, partidoId, jugador.deportista_id]
+      );
+    }
+  } catch (err) {
+    // No debe romper la petición principal (guardar convocatoria/formación)
+    // por un fallo al recalcular minutos — se registra y ya está.
+    console.error('Error al recalcular minutos jugados:', err);
+  }
 }
 
 function filaANoConvocado(fila) {
@@ -333,6 +373,73 @@ router.get('/estadisticas', autenticar, async (req, res) => {
   }
 });
 
+// GET /api/partidos/estadisticas-jugadores?equipoId=&temporadaId= - de un
+// vistazo, para TODA la plantilla del equipo esa temporada: convocatorias,
+// partidos jugados, minutos (ver recalcularMinutos: se sugieren solos a
+// partir de la convocatoria del Informe de partido y el entrenador los
+// corrige ahí mismo si hace falta), goles y tarjetas. Un deportista que
+// nunca ha sido convocado también sale, con todo a 0 (para verlo de un
+// vistazo, tal y como pidió Sergio). Mismo criterio de visibilidad que el
+// resto: acceso total ve cualquier equipo, el resto solo los suyos
+// (puedeVerEquipo).
+router.get('/estadisticas-jugadores', autenticar, async (req, res) => {
+  const { equipoId, temporadaId } = req.query;
+  if (!equipoId || !temporadaId) return res.status(400).json({ error: 'equipoId y temporadaId son obligatorios' });
+  if (!(await puedeVerEquipo(req, equipoId))) {
+    return res.status(403).json({ error: 'No tienes permiso para esto' });
+  }
+  try {
+    // Ojo: los goles/tarjetas se agregan en una subconsulta aparte
+    // (ev, una fila por partido+deportista) antes de unirla. Si se
+    // juntara partidos_eventos directamente con partidos_alineacion, un
+    // jugador con, por ejemplo, un gol Y una amarilla en el mismo partido
+    // generaría DOS filas por ese partido, y pa.minutos_jugados se sumaría
+    // dos veces (minutos duplicados) — por eso primero se agregan los
+    // eventos a una fila por partido y luego se unen una sola vez.
+    const { rows } = await pool.query(
+      `SELECT d.id AS deportista_id, d.nombre, d.apellidos, det.dorsal,
+              COUNT(DISTINCT p.id) AS convocatorias,
+              COUNT(DISTINCT p.id) FILTER (WHERE p.jugado) AS jugados,
+              COALESCE(SUM(pa.minutos_jugados) FILTER (WHERE p.jugado), 0) AS minutos,
+              COALESCE(SUM(ev.goles), 0) AS goles,
+              COALESCE(SUM(ev.amarillas), 0) AS amarillas,
+              COALESCE(SUM(ev.rojas), 0) AS rojas
+       FROM deportista_equipo_temporada det
+       JOIN deportistas d ON d.id = det.deportista_id
+       LEFT JOIN partidos_alineacion pa ON pa.deportista_id = d.id
+       LEFT JOIN partidos p ON p.id = pa.partido_id AND p.equipo_id = det.equipo_id AND p.temporada_id = det.temporada_id
+       LEFT JOIN (
+         SELECT partido_id, deportista_id,
+                COUNT(*) FILTER (WHERE tipo = 'gol_propio') AS goles,
+                COUNT(*) FILTER (WHERE tipo = 'tarjeta_amarilla_propio') AS amarillas,
+                COUNT(*) FILTER (WHERE tipo = 'tarjeta_roja_propio') AS rojas
+         FROM partidos_eventos
+         WHERE deportista_id IS NOT NULL
+         GROUP BY partido_id, deportista_id
+       ) ev ON ev.partido_id = p.id AND ev.deportista_id = pa.deportista_id
+       WHERE det.equipo_id = $1 AND det.temporada_id = $2 AND d.inactivo = FALSE
+       GROUP BY d.id, d.nombre, d.apellidos, det.dorsal
+       ORDER BY d.apellidos, d.nombre`,
+      [equipoId, temporadaId]
+    );
+    res.json(rows.map((r) => ({
+      deportistaId: r.deportista_id,
+      nombre: r.nombre,
+      apellidos: r.apellidos,
+      dorsal: r.dorsal,
+      convocatorias: Number(r.convocatorias),
+      jugados: Number(r.jugados),
+      minutos: Number(r.minutos),
+      goles: Number(r.goles),
+      amarillas: Number(r.amarillas),
+      rojas: Number(r.rojas),
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Error al calcular las estadísticas de jugadores' });
+  }
+});
+
 // GET /api/partidos/confirmaciones?desde=&hasta= - para cada partido de
 // cada equipo que el usuario puede gestionar (todos si es
 // administración/dirección deportiva, solo los suyos si es
@@ -544,6 +651,12 @@ router.get('/:id/buscar-jugador', autenticar, async (req, res) => {
 
 // PUT /api/partidos/:id/alineacion - sustituye la convocatoria completa.
 // body: { convocados: [{ deportistaId, dorsal, titular }, ...] }
+// Importante: solo se borran los convocados que ya NO están en la lista
+// nueva; al resto se les actualiza dorsal/titular con un UPSERT (en vez
+// de borrar y recrear todas las filas), para no perder la valoración ni
+// los minutos jugados que ya se les hubiera puesto a quien sigue
+// convocado (p.ej. al cambiar quién es titular a mitad de rellenar el
+// informe).
 router.put('/:id/alineacion', autenticar, async (req, res) => {
   const { convocados } = req.body;
   if (!Array.isArray(convocados)) return res.status(400).json({ error: 'convocados debe ser una lista' });
@@ -551,7 +664,15 @@ router.put('/:id/alineacion', autenticar, async (req, res) => {
   try {
     await partidoYPermisoGestion(req, req.params.id);
     await cliente.query('BEGIN');
-    await cliente.query('DELETE FROM partidos_alineacion WHERE partido_id = $1', [req.params.id]);
+    const idsNuevos = convocados.map((j) => j.deportistaId).filter(Boolean);
+    if (idsNuevos.length > 0) {
+      await cliente.query(
+        'DELETE FROM partidos_alineacion WHERE partido_id = $1 AND deportista_id != ALL($2::uuid[])',
+        [req.params.id, idsNuevos]
+      );
+    } else {
+      await cliente.query('DELETE FROM partidos_alineacion WHERE partido_id = $1', [req.params.id]);
+    }
     for (const jugador of convocados) {
       if (!jugador.deportistaId) continue;
       await cliente.query(
@@ -562,6 +683,7 @@ router.put('/:id/alineacion', autenticar, async (req, res) => {
       );
     }
     await cliente.query('COMMIT');
+    await recalcularMinutos(req.params.id);
     res.json({ ok: true });
   } catch (err) {
     await cliente.query('ROLLBACK');
@@ -639,8 +761,13 @@ router.put('/:id/no-convocados', autenticar, async (req, res) => {
 
 // PUT /api/partidos/:id/valoraciones - valoración 1-10 de jugadores ya
 // convocados (no crea convocatoria nueva: si alguien no está convocado
-// todavía, su valoración se ignora en silencio).
-// body: { valoraciones: [{ deportistaId, valoracion }, ...] }
+// todavía, su valoración se ignora en silencio). También permite corregir
+// a mano los minutos jugados (minutosJugados): si se manda un número,
+// queda fijado como manual (minutos_manual = TRUE) y el recálculo
+// automático ya no lo toca; si se manda null explícitamente, se borra la
+// corrección manual y vuelve a quedar disponible para el cálculo
+// automático la próxima vez que haya cambios en el partido.
+// body: { valoraciones: [{ deportistaId, valoracion, minutosJugados }, ...] }
 router.put('/:id/valoraciones', autenticar, async (req, res) => {
   const { valoraciones } = req.body;
   if (!Array.isArray(valoraciones)) return res.status(400).json({ error: 'valoraciones debe ser una lista' });
@@ -649,10 +776,18 @@ router.put('/:id/valoraciones', autenticar, async (req, res) => {
     for (const v of valoraciones) {
       if (!v.deportistaId) continue;
       const valor = v.valoracion == null ? null : Math.max(1, Math.min(10, Number(v.valoracion) || 0)) || null;
-      await pool.query(
-        'UPDATE partidos_alineacion SET valoracion = $1 WHERE partido_id = $2 AND deportista_id = $3',
-        [valor, req.params.id, v.deportistaId]
-      );
+      if (Object.prototype.hasOwnProperty.call(v, 'minutosJugados')) {
+        const minutos = v.minutosJugados == null ? null : Math.max(0, Number(v.minutosJugados) || 0);
+        await pool.query(
+          'UPDATE partidos_alineacion SET valoracion = $1, minutos_jugados = $2, minutos_manual = $3 WHERE partido_id = $4 AND deportista_id = $5',
+          [valor, minutos, minutos != null, req.params.id, v.deportistaId]
+        );
+      } else {
+        await pool.query(
+          'UPDATE partidos_alineacion SET valoracion = $1 WHERE partido_id = $2 AND deportista_id = $3',
+          [valor, req.params.id, v.deportistaId]
+        );
+      }
     }
     res.json({ ok: true });
   } catch (err) {
@@ -681,6 +816,10 @@ router.put('/:id/formacion', autenticar, async (req, res) => {
        WHERE id = $4`,
       [formatoJugadores || null, formacion || null, JSON.stringify(alineacionSlots || []), req.params.id]
     );
+    // El formato (7/8/11) decide la duración por defecto que se sugiere
+    // para los minutos jugados (ver recalcularMinutos) — si cambia, se
+    // refresca para quien no tenga ya una corrección manual.
+    await recalcularMinutos(req.params.id);
     res.json({ ok: true });
   } catch (err) {
     if (err.status) return res.status(err.status).json({ error: err.message });
@@ -913,6 +1052,56 @@ router.put('/:id/directo/posesion', autenticar, async (req, res) => {
     if (err.status) return res.status(err.status).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'Error al cambiar la posesión' });
+  }
+});
+
+// PUT /api/partidos/:id/directo/reiniciar - borra todo rastro del directo
+// de este partido: cronómetro, partes configuradas, posesión, resultado y
+// todos los eventos registrados (goles, tarjetas, cambios...), y lo deja
+// como si el directo nunca se hubiera usado (sin empezar, sin jugar). No
+// toca la convocatoria ni el informe (titulares/suplentes, formato,
+// análisis) porque eso es parte del Informe de partido, no del directo.
+// Pensado para poder hacer una demo delante de un entrenador y, después,
+// dejar el partido listo para el directo real sin arrastrar datos de
+// prueba. Funciona en cualquier estado (en marcha o ya finalizado).
+router.put('/:id/directo/reiniciar', autenticar, async (req, res) => {
+  const cliente = await pool.connect();
+  try {
+    await partidoYPermisoGestion(req, req.params.id);
+    await cliente.query('BEGIN');
+    await cliente.query('DELETE FROM partidos_eventos WHERE partido_id = $1', [req.params.id]);
+    const { rows } = await cliente.query(
+      `UPDATE partidos SET
+         en_directo = FALSE,
+         jugado = FALSE,
+         periodo = NULL,
+         configuracion_partes = NULL,
+         parte_actual_indice = NULL,
+         periodo_iniciado_en = NULL,
+         periodo_segundos_acumulados = 0,
+         posesion_actual = NULL,
+         comentario_cierre = NULL,
+         resultado_propio = NULL,
+         resultado_rival = NULL
+       WHERE id = $1 RETURNING *`,
+      [req.params.id]
+    );
+    // Los minutos jugados que no estén ya corregidos a mano se limpian
+    // también (se vuelven a calcular solos en cuanto se guarde la
+    // convocatoria o el formato del partido real).
+    await cliente.query(
+      'UPDATE partidos_alineacion SET minutos_jugados = NULL, minutos_manual = FALSE WHERE partido_id = $1',
+      [req.params.id]
+    );
+    await cliente.query('COMMIT');
+    res.json(filaAPartido(rows[0]));
+  } catch (err) {
+    await cliente.query('ROLLBACK');
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Error al reiniciar el directo' });
+  } finally {
+    cliente.release();
   }
 });
 

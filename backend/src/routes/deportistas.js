@@ -1217,26 +1217,40 @@ router.get('/:id/estadisticas', autenticar, async (req, res) => {
 
       let partidos = null;
       if (eq.deporte_tipo === 'equipo') {
+        // Dos consultas separadas a propósito: si se uniera
+        // partidos_eventos directamente aquí, un jugador con más de un
+        // evento en el mismo partido (p.ej. un gol Y una amarilla)
+        // generaría una fila por evento y pa.minutos_jugados se sumaría
+        // varias veces (minutos duplicados).
         const { rows: partidosRows } = await pool.query(
           `SELECT
              COUNT(DISTINCT pa.partido_id) AS convocatorias,
              COUNT(DISTINCT pa.partido_id) FILTER (WHERE p.jugado) AS jugados,
-             COALESCE(SUM(CASE WHEN pe.tipo = 'gol_propio' THEN 1 ELSE 0 END), 0) AS goles,
-             COALESCE(SUM(CASE WHEN pe.tipo = 'tarjeta_amarilla_propio' THEN 1 ELSE 0 END), 0) AS amarillas,
-             COALESCE(SUM(CASE WHEN pe.tipo = 'tarjeta_roja_propio' THEN 1 ELSE 0 END), 0) AS rojas
+             COALESCE(SUM(pa.minutos_jugados) FILTER (WHERE p.jugado), 0) AS minutos
            FROM partidos_alineacion pa
            JOIN partidos p ON p.id = pa.partido_id AND p.equipo_id = $2
-           LEFT JOIN partidos_eventos pe ON pe.partido_id = pa.partido_id AND pe.deportista_id = pa.deportista_id
            WHERE pa.deportista_id = $1`,
           [req.params.id, eq.equipo_id]
         );
+        const { rows: eventosRows } = await pool.query(
+          `SELECT
+             COALESCE(SUM(CASE WHEN pe.tipo = 'gol_propio' THEN 1 ELSE 0 END), 0) AS goles,
+             COALESCE(SUM(CASE WHEN pe.tipo = 'tarjeta_amarilla_propio' THEN 1 ELSE 0 END), 0) AS amarillas,
+             COALESCE(SUM(CASE WHEN pe.tipo = 'tarjeta_roja_propio' THEN 1 ELSE 0 END), 0) AS rojas
+           FROM partidos_eventos pe
+           JOIN partidos p ON p.id = pe.partido_id AND p.equipo_id = $2
+           WHERE pe.deportista_id = $1`,
+          [req.params.id, eq.equipo_id]
+        );
         const pr = partidosRows[0];
+        const er = eventosRows[0];
         partidos = {
           convocatorias: Number(pr.convocatorias),
           jugados: Number(pr.jugados),
-          goles: Number(pr.goles),
-          amarillas: Number(pr.amarillas),
-          rojas: Number(pr.rojas),
+          minutos: Number(pr.minutos),
+          goles: Number(er.goles),
+          amarillas: Number(er.amarillas),
+          rojas: Number(er.rojas),
         };
       }
 

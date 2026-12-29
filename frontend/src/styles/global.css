@@ -3065,6 +3065,7 @@ th.asisg-cab-resumen {
 .infp-valoracion-input.alta { border-color: #1f8a4c; color: #1f8a4c; }
 .infp-valoracion-input.media { border-color: var(--color-primario); color: #8a6d14; }
 .infp-valoracion-input.baja { border-color: #b43c3c; color: #b43c3c; }
+.infp-minutos-input { width: 56px; text-align: center; border-radius: 6px; border: 1px solid var(--color-borde); padding: 4px; font-weight: 600; }
 .infp-stepper { display: inline-flex; align-items: center; gap: 6px; }
 .infp-stepper button {
   width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--color-borde); background: #fff; cursor: pointer; font-weight: 700;
@@ -3096,6 +3097,33 @@ th.asisg-cab-resumen {
 .estlg-tarjeta.mal .valor { color: #b43c3c; }
 .estlg-tarjeta .etiqueta { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-texto-tenue); margin-top: 4px; }
 .estlg-enlaces-clasificacion { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+
+/* Estadísticas de jugadores (por equipo, toda la plantilla) */
+.estj-destacados { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.estj-destacado { display: flex; align-items: center; gap: 12px; background: #16140f; color: #fff; border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: transform 0.12s; }
+.estj-destacado:hover { transform: translateY(-2px); }
+.estj-destacado-icono { font-size: 28px; }
+.estj-destacado-etiqueta { font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-primario); font-weight: 700; }
+.estj-destacado-nombre { font-size: 14px; font-weight: 600; margin: 2px 0; }
+.estj-destacado-valor { font-size: 13px; color: #d8d6cf; }
+.estj-tabla-wrap { overflow-x: auto; border: 1px solid var(--color-borde); border-radius: 12px; }
+.estj-tabla { width: 100%; border-collapse: collapse; background: #fff; }
+.estj-tabla th { text-align: left; padding: 10px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--color-texto-tenue); border-bottom: 1px solid var(--color-borde); background: var(--color-superficie-alt); white-space: nowrap; }
+.estj-tabla th.ordenable { cursor: pointer; user-select: none; }
+.estj-tabla th.ordenable:hover { color: var(--color-texto); }
+.estj-tabla td { padding: 10px 12px; border-bottom: 1px solid var(--color-borde); font-size: 14px; }
+.estj-tabla .centro { text-align: center; }
+.estj-fila { cursor: pointer; }
+.estj-fila:hover { background: var(--color-superficie-alt); }
+.estj-fila:last-child td { border-bottom: none; }
+.estj-dorsal { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--color-primario); color: var(--color-primario-ink); font-size: 11px; font-weight: 800; margin-right: 8px; }
+.estj-barra-jugados { position: relative; min-width: 72px; height: 18px; border-radius: 9px; background: var(--color-superficie-alt); overflow: hidden; display: inline-flex; align-items: center; justify-content: center; }
+.estj-barra-jugados-relleno { position: absolute; left: 0; top: 0; bottom: 0; background: var(--color-primario); opacity: 0.35; }
+.estj-barra-jugados span { position: relative; font-size: 12px; font-weight: 700; }
+.estj-numero-destacado { font-weight: 800; color: #1f8a4c; }
+.estj-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: 2px 6px; border-radius: 5px; font-size: 12px; font-weight: 700; }
+.estj-chip.amarilla { background: #fdf0c6; color: #8a6d14; }
+.estj-chip.roja { background: var(--color-peligro-suave); color: var(--color-peligro); }
 
 /* --- Clasificación ---------------------------------------------------- */
 .cls-seccion { background: #fff; border: 1px solid var(--color-borde); border-radius: 12px; padding: 18px 20px; }
